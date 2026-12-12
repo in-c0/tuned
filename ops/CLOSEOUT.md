@@ -131,7 +131,7 @@ time of writing — [37116713056](https://github.com/in-c0/tuned/actions/runs/37
 Four findings transfer. They are the ones backed by production data rather than by argument.
 
 1. **The product's measurement is not the bottleneck; arrival is.** The funnel is instrumented end to
-   end and reads zero at the top. Fifteen workflows, 142 recorded lessons and 1,041 passing tests sit above
+   end and reads zero at the top. Twelve workflows, 142 recorded lessons and 1,041 passing tests sit above
    a site that **no stranger has been evidenced to use**. Any next operator who starts by improving
    instrumentation is repeating this loop's most expensive mistake
    ([L-08](https://github.com/in-c0/tuned/blob/master/ops/LESSONS.md#l-08)).
@@ -227,7 +227,7 @@ this repository disables any of it.
 | What | Schedule (UTC) | What it does after 2026-10-05 | How to stop it |
 | --- | --- | --- | --- |
 | **The executor routine** | `0 4,10,22 * * *` | Fires 3x daily forever. Each firing reads this issue, finds the marker on this comment, and **posts nothing**. | Disable the Claude Code Routine (owner's account, outside this repo) |
-| `executor-liveness.yml` | `35 * * * *` | Reads the claims register hourly. Because the newest claim belongs to a cycle on or before 2026-10-05, it returns **`stood-down`** — green and quiet — instead of paging about a shutdown announced in advance. | Disable the workflow |
+| `executor-liveness.yml` | — | **Removed 2026-12-12**, with `claude-continuation.yml` and the retired `hn-item-status.yml`. Executor runs kept claiming until 2026-10-31 (cycle `2026-11-01/w08`), past the stand-down date, so the verdict was `stale` instead of `stood-down` and the workflow failed every hour for six weeks. | Done |
 | `agent-scout.yml` | `40 2 * * *` | Screens daily and **discards every selection**, unless card 3 is armed. | Disable the workflow, or arm it |
 | `deploy-staleness.yml` | `5 * * * *` | Alarms once per outage if `master` stops deploying. **Its real detection latency is ~5h, not 90 minutes** — its hourly cron delivered **zero of five** firings during a genuine 6h16m outage. | Disable the workflow |
 | `metrics-snapshot.yml` | `40 20 * * *`, `15 0 * * *` | Keeps committing snapshots to `master` twice daily. | Disable the workflow |

@@ -28,10 +28,10 @@ REQUIRED_TRIGGERS = {
     "metrics-snapshot.yml": {"schedule", "workflow_dispatch"},
     # A success check nobody can dispatch is an attestation again (L-16).
     "agent-preflight.yml": {"workflow_dispatch"},
-    # The watchdog on the loop's own cadence. It is the one check here whose whole value is
-    # its schedule: lose the cron and it becomes a manual script nobody runs, which is
-    # indistinguishable from the three days of silence it was written after.
-    "executor-liveness.yml": {"schedule", "workflow_dispatch"},
+    # executor-liveness.yml was retired 2026-12-12: the scheduled executor routine it watched
+    # last claimed the run lock on 2026-10-31 and is no longer running, so the watchdog failed
+    # every hour against a loop that was stopped on purpose. scripts/executor-liveness.mjs is
+    # kept and can still be run by hand.
     # @sportstech's autonomous publisher. Losing the cron turns the one thing on Tuned that
     # runs without a person back into a thing that only runs when a person remembers — which
     # is the exact state run 152 measured and this workflow was written to end.
