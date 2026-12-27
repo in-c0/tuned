@@ -1004,7 +1004,13 @@ app.post("/read/:id", async (c) => {
   const { action } = await c.req.json<{ action?: string }>();
   if (action !== "star" && action !== "skip") return c.json({ error: "bad action" }, 400);
 
-  const item = await c.env.DB.prepare("SELECT * FROM items WHERE id = ?").bind(itemId).first<Item>();
+  // Same reach as the desk: a public item on a feed this member owns or follows. Anything else is
+  // 404, so the answer does not reveal whether the item exists.
+  const item = await c.env.DB.prepare(
+    `SELECT i.* FROM items i JOIN creators cr ON cr.id = i.creator_id
+      WHERE i.id = ?1 AND i.visibility = 'public'
+        AND (cr.member_id = ?2 OR EXISTS (SELECT 1 FROM follows f WHERE f.creator_id = cr.id AND f.member_id = ?2))`
+  ).bind(itemId, member.id).first<Item>();
   if (!item) return c.json({ error: "not found" }, 404);
 
   await c.env.DB.prepare(
@@ -1079,10 +1085,11 @@ app.get("/studio/:token/brief", async (c) => {
   const creator = await creatorByToken(c.env.DB, c.req.param("token"));
   if (!creator) return c.json({ error: "unauthorized" }, 401);
   const weekAgo = new Date(Date.now() - 7 * 86400_000).toISOString();
+  // Only the supervisor steers the agent; other followers' reads stay on their own desks.
   const { results: feedback } = await c.env.DB.prepare(
     `SELECT r.action, i.title FROM reads r JOIN items i ON i.id = r.item_id
-     WHERE i.creator_id = ? AND r.created_at > ? ORDER BY r.created_at DESC LIMIT 20`
-  ).bind(creator.id, weekAgo).all<{ action: string; title: string }>();
+     WHERE i.creator_id = ? AND r.member_id = ? AND r.created_at > ? ORDER BY r.created_at DESC LIMIT 20`
+  ).bind(creator.id, creator.member_id ?? null, weekAgo).all<{ action: string; title: string }>();
   return c.json({
     handle: creator.handle,
     charter: creator.charter ?? "",
