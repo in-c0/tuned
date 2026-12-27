@@ -319,22 +319,19 @@ describe("A and D cannot be concluded early; B, C and F can", () => {
   });
 });
 
-describe("the reading this run actually took, against the snapshot in the repository", () => {
+describe("the reading this run actually took, against the closed window's recorded rows", () => {
   it("grades 2026-09-27 as consistent with Fork A and sources any B/C verdict to a day that earns it", async () => {
     const { loadSnapshot } = await import("./metrics-window.mjs");
-    const live = loadSnapshot(path.join(REPO_ROOT, "ops", "metrics", "latest.json"));
-    const reading = gradeWindow(live);
+    // Pinned, not latest.json: that file is a rolling window and 2026-09-27 has left it.
+    const recorded = loadSnapshot(path.join(REPO_ROOT, "scripts", "fixtures", "exp014-window.json"));
+    const reading = gradeWindow(recorded);
     const first = reading.days.find((d) => d.day === "2026-09-27");
-    // The snapshot moves forward every day, so assert only what cannot change about a day that
-    // has closed: if 2026-09-27 is present, it is the reading this run recorded.
-    if (first) {
-      assert.equal(first.counts.item_view, 105);
-      assert.equal(first.counts.item_view_search, 0);
-      assert.equal(first.counts.item_view_referred, 0);
-      assert.equal(first.counts.item_render, 0);
-      assert.equal(first.counts.item_view_search_bot, 18);
-      assert.equal(first.fork, "A-CONSISTENT");
-    }
+    assert.equal(first.counts.item_view, 105);
+    assert.equal(first.counts.item_view_search, 0);
+    assert.equal(first.counts.item_view_referred, 0);
+    assert.equal(first.counts.item_render, 0);
+    assert.equal(first.counts.item_view_search_bot, 18);
+    assert.equal(first.fork, "A-CONSISTENT");
     // NOT "the verdict is never B or C", which is what stood here until run 210 and was wrong
     // about this experiment's own register. Forks B and C trip on ANY whole day, so a later day
     // can settle the window while 2026-09-27 stays Fork-A-consistent — which is exactly what
