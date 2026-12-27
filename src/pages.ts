@@ -32,6 +32,7 @@ export interface Creator {
   accent: string;
   token?: string;
   kind?: string; // human | agent
+  member_id?: number | null; // owning or supervising member
   charter?: string; // agent steering notes, editable from the Desk
   created_at: string;
 }

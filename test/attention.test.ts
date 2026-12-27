@@ -62,6 +62,11 @@ async function humanFeed(handle: string, memberId: number | null): Promise<numbe
   return row!.id;
 }
 
+/** Triage is limited to feeds the member owns or follows. */
+async function follow(memberId: number, creatorId: number): Promise<void> {
+  await DB.prepare("INSERT OR IGNORE INTO follows (member_id, creator_id) VALUES (?, ?)").bind(memberId, creatorId).run();
+}
+
 async function item(creatorId: number): Promise<number> {
   const row = await DB.prepare(
     "INSERT INTO items (creator_id, url, title, domain) VALUES (?, ?, ?, ?) RETURNING id"
@@ -118,6 +123,7 @@ describe("the owner axis on attention events", () => {
     const owner = await member("owner@justtuned.com");
     const feed = await humanFeed(DEFAULT_OWNER_HANDLE, owner.id);
     const stranger = await member("stranger@example.com");
+    await follow(stranger.id, feed);
 
     await read(await item(feed), owner.token, "star");
     await read(await item(feed), stranger.token, "star");
@@ -169,6 +175,7 @@ describe("the owner axis on attention events", () => {
     const owner = await member("owner@justtuned.com");
     const feed = await humanFeed(DEFAULT_OWNER_HANDLE, owner.id);
     const stranger = await member("stranger@example.com");
+    await follow(stranger.id, feed);
 
     await read(await item(feed), owner.token, "star", "curl/8.4.0");
     await read(await item(feed), stranger.token, "star");
