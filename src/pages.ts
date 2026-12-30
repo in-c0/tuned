@@ -79,6 +79,21 @@ export function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
 
+/** A stored note, readable. Notes are capped at 280 characters on the way in, so a long one stops
+ *  mid-word, and some arrived with U+FFFD where a dash or an apostrophe was lost in transit. The
+ *  row is left as it is; this is only how it is shown. */
+export function noteText(note: string): string {
+  const s = note
+    .replace(/ \uFFFD /g, " — ")
+    .replace(/(\p{L})\uFFFD(\p{L})/gu, "$1’$2")
+    .replace(/\uFFFD/g, "");
+  if (note.length < 280 || /[.!?…)"”]$/.test(s)) return s;
+  const sentence = Math.max(s.lastIndexOf(". "), s.lastIndexOf("? "), s.lastIndexOf("! "));
+  if (sentence > 160) return s.slice(0, sentence + 1);
+  const word = s.lastIndexOf(" ");
+  return `${(word > 0 ? s.slice(0, word) : s).replace(/[\s,;:—-]+$/, "")}…`;
+}
+
 /** Codepoints XML 1.0 forbids in a document, removed from the finished feed.
  *
  *  **`esc` cannot help here and no escape exists.** XML 1.0 §2.2 admits U+0009, U+000A, U+000D
@@ -408,7 +423,11 @@ select:focus, input:focus { border-color: var(--accent); }
 dialog {
   background: var(--panel2); color: var(--text); border: 1px solid var(--line);
   border-radius: 16px; padding: 26px; max-width: 340px; width: 90%;
+  margin: auto; /* the reset above zeroes the browser's own centring */
 }
+dialog .dlg-close { position: absolute; top: 10px; right: 10px; }
+dialog .dlg-close button { width: 36px; height: 36px; font-size: 20px; line-height: 1; color: var(--muted); background: none; border: 0; border-radius: 50%; cursor: pointer; }
+dialog .dlg-close button:hover { color: var(--text); }
 dialog::backdrop { background: #000a; backdrop-filter: blur(3px); }
 dialog h3 { margin-bottom: 6px; }
 dialog p { font-size: 13px; color: var(--muted); margin-bottom: 14px; }
@@ -940,7 +959,7 @@ function card(item: Item, opts: { studio?: boolean; permalink?: string } = {}): 
       </div>
       <h3>${esc(item.title)}</h3>
       ${item.description ? `<div class="desc">${esc(item.description)}</div>` : ""}
-      ${item.note ? `<div class="note">${esc(item.note)}</div>` : ""}
+      ${item.note ? `<div class="note">${esc(noteText(item.note))}</div>` : ""}
     </div>
     ${
       opts.studio
@@ -1122,6 +1141,7 @@ export function publicPage(creator: Creator, items: Item[], viewer: FeedViewer |
     <p class="or">Or leave an email. <b>Digests are not sending yet</b> — you go on the list and nothing arrives until they start. No spam, no account.</p>
     <form id="follow-form"><input type="email" id="follow-email" required placeholder="you@..."><button class="btn">Add me to the list</button></form>
     <div class="status" id="follow-out"></div>
+    <form method="dialog" class="dlg-close"><button aria-label="Close">×</button></form>
   </dialog>`;
   // RSS autodiscovery. The page already carries a visible "RSS" link for a human who is
   // looking for one; this is the same URL in the one place a *machine* looks for it.
@@ -1496,7 +1516,7 @@ export function itemPage(
       <span>·</span>
       <span>${esc(when)}</span>
     </div>
-    ${item.note ? `<div class="find-note">${esc(item.note)}</div>` : ""}
+    ${item.note ? `<div class="find-note">${esc(noteText(item.note))}</div>` : ""}
     ${item.description ? `<div class="find-desc">${esc(item.description)}</div>` : ""}
     ${img ? `<div class="find-art"><img src="${esc(img)}" alt="" loading="lazy" onerror="this.closest('.find-art').remove()"></div>` : ""}
     <a class="btn primary open-cta" href="${esc(item.url)}" target="_blank" rel="noopener">Open at ${esc(item.domain)} →</a>
@@ -1544,6 +1564,7 @@ export function itemPage(
     <p class="or">Or leave an email. <b>Digests are not sending yet</b> — you go on the list and nothing arrives until they start. No spam, no account.</p>
     <form id="follow-form"><input type="email" id="follow-email" required placeholder="you@..."><button class="btn">Add me to the list</button></form>
     <div class="status" id="follow-out"></div>
+    <form method="dialog" class="dlg-close"><button aria-label="Close">×</button></form>
   </dialog>`;
   // Everything below is assembled from what the page already says out loud. The description leads
   // with the attention claim rather than the source's blurb, because that is what distinguishes
@@ -1551,7 +1572,7 @@ export function itemPage(
   // engine reads as a scrape.
   const via = item.via_handle ? ` Found by @${item.via_handle}.` : "";
   const description = clip(
-    `@${creator.handle} is paying attention to "${item.title}" from ${source}.${via} ${item.note || item.description || ""}`,
+    `@${creator.handle} is paying attention to "${item.title}" from ${source}.${via} ${noteText(item.note) || item.description || ""}`,
     300
   );
   const head = `<link rel="alternate" type="application/rss+xml" title="${esc(creator.name)} — ${esc(BRAND)}" href="/${esc(creator.handle)}/rss.xml">
@@ -2132,7 +2153,7 @@ export function rssFeed(creator: Creator, items: Item[]): string {
        *  fragment; the outer pass puts that fragment inside an XML text node, which is how RSS
        *  carries markup and what every reader decodes. CDATA would do the same job and is one
        *  unescaped `]]>` away from breaking the whole document. */
-      const blurb = i.note || i.description;
+      const blurb = noteText(i.note) || i.description;
       const chain = i.via_handle
         ? `Observed by @${esc(i.via_handle)}, read and chosen by @${esc(creator.handle)}.`
         : `Selected by @${esc(creator.handle)}.`;
