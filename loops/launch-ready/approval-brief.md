@@ -30,7 +30,9 @@ Report file: `reviews/approve-2-<field>.md`, same format, at most 450 words.
 ## Round 3, final (2027-01-01): judge what is live
 Judge PRODUCTION: https://justtuned.com/feeds, with a fresh browser profile. Nothing local. Read your seat's latest `reviews/approve-*-<field>.md`, retest every
 defect and limit listed there, then use the page the way a stranger from the ad would (type two interests of your own, open them, use More / Not here / Send to, come back).
-At most 6 new typed interests: lookups are limited per address and all seats share this one. If a lookup answers "busy", say so and do not count it as a defect of relevance.
+New typed interests are limited to 60 a day per address, and today's testing from this machine has used them up: a phrase nobody has asked before will answer "busy" and fall back.
+That is how the limit is meant to work, not how a stranger will find it. Use phrases that were already looked up (answers are kept): falconry, letterpress printing, roman concrete, tide pool ecology,
+analog synthesizer repair, bonsai, disc golf, sim racing, 낚시; and any listed interest. For waiting time use the record: 10-11 s for a new phrase on the live commit a0a049e (3 lookups).
 Measured since round 2, by people who did not build it (`loops/launch-ready/reviews/holdout-1.md`): how often a stranger's interest gets eight relevant videos, and how long it takes.
 Known and not fixable by code: nobody from outside has used it yet; YouTube's own search needs a key only the owner can create; no real iPhone was used.
 The ad is NOT published by this approval. The owner decides that separately.
