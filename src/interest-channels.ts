@@ -1,10 +1,11 @@
 // From an interest somebody typed to the YouTube channels its feed starts with.
 //
-// YouTube offers no search without a metered key, and a feed that asks a stranger to name channels
+// A feed that asks a stranger to name channels
 // first has already lost them. So an interest is answered in this order:
 //   1. src/catalog.ts: channels chosen by hand and each resolved against YouTube.
 //   2. What an earlier visitor's identical phrase was answered with (D1, keyed by the phrase alone).
-//   3. An open model on Workers AI proposes channels, YouTube confirms which exist and what they
+//   3. YouTube's own search, when a Data API key is set (100 searches a day are free, one per new phrase).
+//   4. Without it, open models on Workers AI propose channels from memory, YouTube confirms which exist and what they
 //      publish, and the model throws out the ones that are about something else. A proposal is never
 //      trusted: a handle that does not resolve, has no videos or went quiet is dropped.
 // Nothing about who asked is stored. The phrase is, because it is the cache key.
@@ -16,20 +17,20 @@ export type Channel = { id: string; name: string };
 export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy"; near?: string; looked?: Looked };
 /** How the last search went: named by the models, real on YouTube, about the interest. For whoever has to find out why a feed is thin. */
 export type Looked = { named: number; real: number; kept: number; by?: string; not?: string[] };
-type Env = { DB: D1Database; AI?: AiRunner; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } };
+type Env = { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } };
 /** We could not look. Different from having looked and found nobody, and never remembered as that. */
 class CouldNotLook extends Error {}
 
 /** Naming real channels takes a model that has read a great deal; judging a list of titles does not. Two such
  *  models are asked together, because each knows channels the other does not and Cloudflare retires models
  *  (both earlier choices stopped answering on 2026-11-20). The small ones stand in when neither answers. */
-export const PROPOSERS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", "@cf/zai-org/glm-5.3"];
+export const PROPOSERS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", "@cf/meta/llama-4-scout-17b-16e-instruct"];
 export const STAND_INS = ["@cf/google/gemma-4-26b-a4b-it"];
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** A ceiling on what strangers can make this account spend in a UTC day. */
 export const MAX_MODEL_LOOKUPS_PER_DAY = 600;
-/** New interests one network address may have looked up in a UTC day. */
-export const MAX_LOOKUPS_PER_ADDRESS = 15;
+/** New interests one network address may have looked up in a UTC day. Phones on one carrier share an address. */
+export const MAX_LOOKUPS_PER_ADDRESS = 60;
 const ENOUGH = 4;
 const UA = { "user-agent": "Tuned/1.0 (+https://justtuned.com)", "accept-language": "en" };
 
@@ -116,9 +117,10 @@ async function resolve(handle: string): Promise<string | null> {
 
 type Seen = Channel & { titles: string[] };
 async function inspect(handle: string): Promise<Seen | null | "unsure"> {
+  try { const id = await resolve(handle); return id ? await published(id, handle) : null; } catch { return "unsure"; }
+}
+async function published(id: string, handle = ""): Promise<Seen | null | "unsure"> {
   try {
-    const id = await resolve(handle);
-    if (!id) return null;
     const r = await fetch(`https://www.youtube.com/feeds/videos.xml?playlist_id=UULF${id.slice(2)}`, { headers: UA, signal: AbortSignal.timeout(8000) });
     if (r.status === 404) return null;
     if (!r.ok) return "unsure";
@@ -128,11 +130,18 @@ async function inspect(handle: string): Promise<Seen | null | "unsure"> {
     return { id, name: unxml(xml.match(/<entry>[\s\S]*?<name>([\s\S]*?)<\/name>/)?.[1] ?? handle).slice(0, 80), titles: entries.slice(0, 5).map((e) => unxml(e[1]).slice(0, 80)) };
   } catch { return "unsure"; }
 }
+/** The channels behind the videos YouTube's own search returns, those with several of them first. */
+async function searched(q: string, key: string): Promise<string[]> {
+  const r = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=50&safeSearch=moderate&fields=items/snippet/channelId&q=${encodeURIComponent(q)}&key=${encodeURIComponent(key)}`, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new CouldNotLook(`search answered ${r.status}`);
+  const times = new Map<string, number>();
+  for (const i of ((await r.json()) as { items?: { snippet?: { channelId?: string } }[] }).items ?? []) { const id = i.snippet?.channelId ?? ""; if (/^UC[\w-]{22}$/.test(id)) times.set(id, (times.get(id) ?? 0) + 1); }
+  return [...times].sort((a, b) => b[1] - a[1]).map(([id]) => id).slice(0, 20);
+}
 /** One line, whatever a channel put in its title. */
 const line = (s: string) => s.replace(/[\s\u2028\u2029]+/g, " ").trim();
 
-async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]> {
-  if (!env.AI) throw new CouldNotLook("no model");
+async function remembered(q: string, ai: AiRunner, looked_: Looked): Promise<Seen[]> {
   const system = "You know YouTube well. Reply with only a JSON array of objects like {\"name\":\"Bonsai Empire\",\"handle\":\"BonsaiEmpire\"}: YouTube channels, each with its @handle without the @. Every one is checked afterwards, so include those you only half remember rather than stopping short.";
   const want = (who: string) => `Up to 16 channels that make regular long videos specifically about this interest: ${who}. Different creators. If the interest is written in a language other than English, prefer channels in that language.\nInterest: ${JSON.stringify(q)}`;
   // Two questions at once: one list alone tends to be the same few famous names, or none for a narrow interest.
@@ -141,7 +150,7 @@ async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]>
   let lists: unknown[][] = [];
   const rounds = [[[PROPOSERS[0], kinds[0]], [PROPOSERS[0], kinds[1]], [PROPOSERS[1], kinds[1]]], ...STAND_INS.map((m) => kinds.map((k) => [m, k])), [[MODEL, kinds[0]]]];
   for (const round of rounds) {
-    const said = await Promise.allSettled(round.map(([model, who]) => ask(env.AI!, model, system, want(who), 2000, 14_000)));
+    const said = await Promise.allSettled(round.map(([model, who]) => ask(ai, model, system, want(who), 2000, 14_000)));
     lists = said.flatMap((l) => (l.status === "fulfilled" ? [l.value] : []));
     const why = new Map(said.flatMap((l, i) => (l.status === "rejected" ? [[short(round[i][0]), String(l.reason?.message ?? l.reason).slice(0, 120)] as const] : [])));
     for (const [model, reason] of why) (looked_.not ??= []).push(`${model}: ${reason}`);
@@ -158,7 +167,20 @@ async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]>
   looked_.named = names.length;
   const looked = await Promise.all(handles.map(inspect));
   const seen = looked.filter((c): c is Seen => !!c && c !== "unsure").filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);
-  if (!seen.length) { if (looked.includes("unsure")) throw new CouldNotLook("YouTube did not answer"); return []; }
+  if (!seen.length && looked.includes("unsure")) throw new CouldNotLook("YouTube did not answer");
+  return seen;
+}
+
+async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]> {
+  if (!env.AI) throw new CouldNotLook("no model");
+  let seen: Seen[] = [];
+  if (env.YOUTUBE_API_KEY) try {
+    const ids = await searched(q, env.YOUTUBE_API_KEY);
+    seen = (await Promise.all(ids.map((id) => published(id)))).filter((c): c is Seen => !!c && c !== "unsure");
+    looked_.named = ids.length; looked_.by = "youtube-search";
+  } catch (e) { (looked_.not ??= []).push(`youtube-search: ${e instanceof CouldNotLook ? e.message : "no answer"}`); }
+  if (!seen.length) seen = await remembered(q, env.AI, looked_);
+  if (!seen.length) return [];
   looked_.real = seen.length;
   const channels = seen.slice(0, 20);
   // Three digits a channel: how evidence-based, how demanding, how entertaining. They are what the dials act on.
@@ -182,7 +204,7 @@ async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]>
 export async function channelsFor(q: string, env: Env, address = "", seen: (name: string) => void = () => {}): Promise<Answer> {
   const listed = lookup(q.toLowerCase());
   // The number goes up when answers are found in a better way, so that old ones are asked again.
-  const phrase = `6|${q.toLowerCase()}`;
+  const phrase = `7|${q.toLowerCase()}`;
   if (listed.exact && listed.channels.length >= ENOUGH) return { channels: listed.channels, by: "list" };
   let found: Channel[] = [], unsure = false, looked: Looked | undefined;
   try {

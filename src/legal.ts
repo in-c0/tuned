@@ -103,8 +103,8 @@ export function privacyPage(): string {
   and we do not collect payment information.</p>
   <p><b>Interest feeds</b> (<a href="/feeds">/feeds</a>) are kept in your own browser: their settings, what you taught them and what
   you opened. To fill a feed, your browser sends our server its search phrase and the public YouTube channels it lists;
-  we pass those to the sources named on the page and cache the public results for up to 30 minutes. For an interest we have no channels for, an AI model
-  run by our hosting provider suggests some from the phrase; we keep the phrase and the channels found in our database, without anything about who asked. Like any request, these also pass through our hosting provider's logs, with the phrase in the address, for a few days. For research papers and
+  we pass those to the sources named on the page and cache the public results for up to 30 minutes. For an interest we have no channels for, we ask YouTube's search, or an AI model
+  run by our hosting provider, for some, with the phrase only; we keep the phrase and the channels found in our database, without anything about who asked. Like any request, these also pass through our hosting provider's logs, with the phrase in the address, for a few days. For research papers and
   podcasts your browser asks OpenAlex and Apple directly, with the search phrase only. Thumbnails load
   from the source, and videos play in YouTube's privacy-enhanced player. We count, without identifying you, how many browsers reach a step such as starting a feed or coming back the next day.</p>
   <p><b>If you ask for a link to your feeds</b>, your browser encrypts them and we store the result. The key is in the part of the link that is never sent to us,
