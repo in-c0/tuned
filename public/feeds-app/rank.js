@@ -50,6 +50,13 @@ export function learn(feed, item, delta, at = Date.now()) {
   feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !/^\d/.test(t) && !near(mine, joined, t)), b: item.by || "" }];
   Object.assign(feed.profile, taught(feed.lessons)); return feed.profile;
 }
+/** Something that says of itself that it is for people who are new to this. */
+export const isBasic = (item) => /\b(beginner'?s?|basics|for dummies|101|intro(duction)? to|getting started|get started|first steps|start here|for (absolute|complete) beginners|step by step|made easy|simply explained|explained simply|in simple terms|for kids)\b/i.test(item.title);
+/** "I know this one", said of a beginner's piece, says how far somebody is. Of anything else it says only that they saw it. */
+export function knew(feed, item, at = Date.now()) {
+  if (!isBasic(item)) return false;
+  feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: 0, n: 1, w: [], b: "" }]; Object.assign(feed.profile, taught(feed.lessons)); return true;
+}
 /** Take back what one item taught: the lesson itself, not an opposite one on top. */
 export function unlearn(feed, item, delta) {
   feed.lessons = feed.lessons.map((l) => (l.k.startsWith(`${item.id}|`) && !l.f && Math.sign(l.d) === Math.sign(delta) ? { ...l, x: 1 } : l));
@@ -60,14 +67,16 @@ export function forget(feed, of, key, at = Date.now()) {
 }
 /** What a feed knows is nothing but its lessons, in order. */
 export function taught(lessons) {
-  const terms = {}, by = {};
+  const terms = {}, by = {}; let basics = 0;
   const add = (o, k, d) => { const v = clamp((o[k] || 0) + d, -3, 3); if (Math.abs(v) < 0.05) delete o[k]; else o[k] = +v.toFixed(2); };
   for (const l of lessons) {
     if (l.x) continue;
+    if (l.n) { basics = Math.min(3, basics + 1); continue; }
+    if (l.f === "basics") { basics = 0; continue; }
     if (l.set) { Object.assign(terms, l.set.terms); Object.assign(by, l.set.by); } else if (l.f) delete (l.f === "by" ? by : terms)[l.w[0]];
     else { for (const t of l.w) add(terms, t, l.d * 0.6); if (l.b) add(by, l.b, l.d * 0.7); }
   }
-  return { terms, by };
+  return { terms, by, basics };
 }
 
 function hash(s) {
@@ -135,6 +144,8 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
     [Math.tanh(known / 2) * 0.9, known > 0 ? `you keep ${item.by} here` : `you skip ${item.by} here`],
     [more.length ? 0.9 : 0, `you asked for more “${more[0]}”`],
     [-0.4 * ignored, ""],
+    // Each beginner's piece somebody already knew makes the next one less use to them.
+    [p.basics && isBasic(item) ? -0.8 * p.basics : 0, ""],
     // Somebody its owner chose to follow picked it by hand, which says more than any of the above.
     [item.via ? 1.6 : 0, item.via ? `chosen by ${item.via}` : ""],
     [item.sent ? 8 : 0, `you sent this here from ${item.sent}`],

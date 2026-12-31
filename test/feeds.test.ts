@@ -10,7 +10,7 @@ import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
 import { letters, question, withFit } from "../src/fit";
 // @ts-expect-error plain browser module, no types
-import { DIALS, blank, learn, unlearn, forget, rank, score, portable, words } from "../public/feeds-app/rank.js";
+import { DIALS, blank, learn, unlearn, forget, knew, isBasic, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
 import { STARTERS } from "../public/feeds-app/starters.js";
 // @ts-expect-error plain browser module, no types
@@ -117,6 +117,20 @@ describe("every item is read against the interest, whoever made it", () => {
     const items = [item("car", "I Was Wrong About Electric Cars. Sort Of.", { ...by, fit: 0, at: "2026-12-30T00:00:00Z" }), item("near", "Quantum physics of cats", { by: "b", fit: 1, at: "2026-12-30T00:00:00Z" }), item("q", "The rule nobody could break", { ...by, fit: 2, at: "2026-06-01T00:00:00Z" })];
     const r = rank(f, items, NOW); expect(r.map((x: any) => x.item.id)).toEqual(["q", "near"]); expect(r[0].why.join()).toContain("it is about Physics");
     expect(rank({ ...f, sent: [{ ...items[0], sent: "Cars" }] }, items, NOW).some((x: any) => x.item.id === "car")).toBe(true);
+  });
+});
+
+describe("a feed knows how far its owner is", () => {
+  const basic = (id: string) => item(id, `Quantum physics for beginners ${id}`), deep = item("deep", "Quantum physics: decoherence in ion traps");
+  it("puts beginner pieces later the more of them were already known, here only", () => {
+    const f = feed({ id: "feeda1" }), other = feed({ id: "feedb1" }), at = (x: any) => rank(x, [basic("one"), basic("two"), deep], NOW).map((r: any) => r.item.id).indexOf("deep"), gap = (x: any) => score(x, deep, NOW).total - score(x, basic("one"), NOW).total;
+    const before = gap(f); knew(f, basic("x")); knew(f, basic("y")); expect(gap(f) - before).toBeCloseTo(1.6); expect(at(f)).toBe(0); expect(gap(other)).toBeCloseTo(before);
+    expect(cleanFeed(JSON.parse(JSON.stringify(f))).profile.basics).toBe(2); expect(JSON.stringify(portable(f))).not.toContain("basics");
+  });
+  it("learns nothing from Known on anything else, and can take it back or forget it", () => {
+    const f = feed({ id: "feeda1" }); expect(knew(f, deep)).toBe(false); expect(f.profile.basics ?? 0).toBe(0);
+    knew(f, basic("x")); unlearn(f, basic("x"), 0); expect(f.profile.basics).toBe(0); knew(f, basic("y")); forget(f, "basics", "basics"); expect(cleanFeed(f).profile.basics).toBe(0);
+    expect(isBasic({ title: "The 1010 problem" })).toBe(false); expect(isBasic({ title: "Pottery 101" })).toBe(true);
   });
 });
 

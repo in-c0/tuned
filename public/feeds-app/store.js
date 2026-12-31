@@ -37,8 +37,9 @@ function cleanLesson(l) {
   const o = obj(l), w = list(o.w).filter((x) => typeof x === "string").map((x) => x.slice(0, 60)).slice(0, 12);
   if (!text(o.k, 260)) return null;
   const base = { k: text(o.k, 260), at: time(o.at) || 1, w, b: text(o.b, 200), ...(o.x ? { x: 1 } : {}) };
+  if (o.n) return { ...base, d: 0, n: 1 };
   if (o.set) return { ...base, set: { terms: numbers(obj(o.set).terms, 3), by: numbers(obj(o.set).by, 3) } };
-  if (o.f === "terms" || o.f === "by") return { ...base, f: o.f };
+  if (o.f === "terms" || o.f === "by" || o.f === "basics") return { ...base, f: o.f };
   return Number.isFinite(o.d) ? { ...base, d: Math.max(-1, Math.min(1, o.d)) } : null;
 }
 export function cleanFeed(f) {
