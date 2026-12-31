@@ -11,3 +11,5 @@ Of the first three videos shown, 2.6 (people) and 2.1 (narrow) were relevant on 
 Waiting time for an interest that is not on the list: median 16-19 s, 90th percentile 22 s, before the waiting was bounded; 9-20 s after that (5 lookups), most of it the judging step, which now runs in parallel. Listed interests answer at once.
 Scored from titles and channel names by one judge; an earlier scoring in raw, unranked order gave 31 and 9.
 The target written down beforehand (40 of 50 unlisted interests with 8 relevant videos within 10 s) was NOT met: of the 46 unlisted interests 32 (70%) had 8 relevant videos, and only the listed ones came within 10 s.
+
+After the judging step was split (commit a0a049e, live): 10.2, 10.2 and 10.8 s for three unlisted phrases.

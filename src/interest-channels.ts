@@ -14,7 +14,7 @@ import { lookup } from "./catalog";
 import { unxml } from "./discover";
 
 export type Channel = { id: string; name: string };
-export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy"; near?: string; looked?: Looked };
+export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy"; near?: string; looked?: Looked; thin?: true };
 /** How the last search went: named by the models, real on YouTube, about the interest. For whoever has to find out why a feed is thin. */
 export type Looked = { named: number; real: number; kept: number; by?: string; not?: string[]; ms?: number[] };
 type Env = { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } };
@@ -29,6 +29,8 @@ export const STAND_INS = ["@cf/google/gemma-4-26b-a4b-it"];
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** A ceiling on what strangers can make this account spend in a UTC day. */
 export const MAX_MODEL_LOOKUPS_PER_DAY = 600;
+/** One connection as far as a limit is concerned: a home gets a whole /64 of IPv6 addresses. */
+export const connection = (ip: string) => { if (!ip.includes(":") || ip.includes(".")) return ip; const [a, b = ""] = ip.split("::"), left = a ? a.split(":") : [], right = b ? b.split(":") : []; return [...left, ...Array(Math.max(0, ip.includes("::") ? 8 - left.length - right.length : 0)).fill("0"), ...right].slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":"); };
 /** New interests one network address may have looked up in a UTC day. Phones on one carrier share an address. */
 export const MAX_LOOKUPS_PER_ADDRESS = 60;
 const ENOUGH = 4;
@@ -245,5 +247,7 @@ export async function channelsFor(q: string, env: Env, address = "", seen: (name
   const channels = all.filter((c, i) => all.findIndex((x) => x.id === c.id) === i).slice(0, 9);
   if (!channels.length && !unsure) seen("interest_nobody");
   const by = found.length && !(unsure && found.length < ENOUGH) ? "model" : unsure ? "busy" : channels.length ? "list" : "none";
-  return { channels, by, ...(channels.length && !found.length && !listed.exact ? { near: listed.name } : {}), ...(looked ? { looked } : {}) };
+  // Fewer than a feed needs: used now, asked for again later.
+  const thin = !unsure && !listed.exact && found.length < ENOUGH;
+  return { channels, by, ...(thin ? { thin: true as const } : {}), ...(channels.length && !found.length && !listed.exact ? { near: listed.name } : {}), ...(looked ? { looked } : {}) };
 }
