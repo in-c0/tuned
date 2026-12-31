@@ -30,6 +30,7 @@ import { describe, expect, it } from "vitest";
 import indexSource from "../src/index.ts?raw";
 import operatorSource from "../src/operator.ts?raw";
 import discoverSource from "../src/discover.ts?raw";
+import keepSource from "../src/keep.ts?raw";
 
 type Entry = { writes: string } | { uncounted: string };
 
@@ -43,6 +44,10 @@ const INVENTORY: Record<string, Entry> = {
   "GET /": { writes: "landing_view[_bot]" },
   "GET /feeds": { writes: "feeds_view[_bot]" },
   "GET /api/discover/": { writes: "discover[_bot]; one aggregate per request, never the search phrase" },
+  "PUT /api/keep/:id": { writes: "feeds_kept when a copy is first made" },
+  "GET /api/keep/:id": { uncounted: "polled by a page whenever it comes to the front, so it would count tabs, not people" },
+  "DELETE /api/keep/:id": { uncounted: "somebody asked us to forget; the only honest record of that is none" },
+  "GET /api/discover/channels": { writes: "discover_interest[_bot]; the phrase and the channels found are kept as a cache row, without anything about who asked" },
   "GET /api/discover/channel": { writes: "discover_channel[_bot]" },
   "POST /waitlist": {
     writes: "application_submit / application_invalid, +_bot, +_offpage axis; role agent-request writes agent_request[_bot], agent_request_invalid[_bot], agent_request_capped, +_offpage axis",
@@ -185,6 +190,7 @@ const registered = [
   ...parse(indexSource, "app", ""),
   ...parse(operatorSource, "operator", "/api/operator"),
   ...parse(discoverSource, "discover", "/api/discover"),
+  ...parse(keepSource, "keep", "/api/keep"),
 ];
 const byKey = new Map(registered.map((r) => [r.key, r]));
 
@@ -236,7 +242,7 @@ describe("the sweep cannot pass vacuously", () => {
   it("parses every route-registration token in both files", () => {
     const tokens = (src: string, varName: string) =>
       (src.match(new RegExp(`^${varName}\\.(get|post|put|patch|delete|all|on)\\(`, "gm")) ?? []).length;
-    const counted = tokens(indexSource, "app") + tokens(operatorSource, "operator") + tokens(discoverSource, "discover");
+    const counted = tokens(indexSource, "app") + tokens(operatorSource, "operator") + tokens(discoverSource, "discover") + tokens(keepSource, "keep");
     expect(
       registered.length,
       "a route is registered in a shape this parser does not read — a computed path, a template literal, or app.on() — so it is served and never swept"
@@ -252,7 +258,7 @@ describe("the sweep cannot pass vacuously", () => {
     expect(
       mounts,
       "a sub-application is mounted under a prefix this inventory does not parse — every route inside it is unswept"
-    ).toEqual(["/api/operator", "/api/discover"]);
+    ).toEqual(["/api/operator", "/api/discover", "/api/keep"]);
   });
 });
 

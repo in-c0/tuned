@@ -1,34 +1,52 @@
 // The algorithm, whole. It runs in the browser that owns it, reads one feed's profile and never
 // another's, and can explain every position it hands out. No network, no storage, no globals.
 
+/** key, name, what 0 asks for, what 100 asks for */
 export const DIALS = [
-  ["credible", "Scientific credibility"],
-  ["fresh", "Learning something new"],
-  ["hard", "Intellectual challenge"],
-  ["odd", "Unexpected discoveries"],
-  ["fun", "Entertainment"],
+  ["credible", "Scientific credibility", "Anyone's take", "Evidence first"],
+  ["fresh", "Learning something new", "Proven favourites", "Just out"],
+  ["hard", "Intellectual challenge", "Easy to follow", "Makes you think"],
+  ["odd", "Unexpected discoveries", "Stay on topic", "Surprise me"],
+  ["fun", "Entertainment", "Straight to the point", "Pure fun"],
 ];
-const KIND = {
-  video: { credible: 0.4, hard: 0.35, fun: 0.9 },
-  paper: { credible: 1, hard: 1, fun: 0.05 },
-  code: { credible: 0.45, hard: 0.8, fun: 0.2 },
-  podcast: { credible: 0.4, hard: 0.5, fun: 0.6 },
-  discussion: { credible: 0.3, hard: 0.5, fun: 0.4 },
+/** Where nobody has judged the maker, the format stands in. */
+const KIND = { video: "545", paper: "991", code: "571", podcast: "455", discussion: "454" };
+const STOP = new Set("the and for with that this from your you are was how why what when who will can its his her our not but all one new into about have has more most than then they them their just out over get got make made does did using use via between after before under best top part vol episode video official full here there every really is it of to in on at by we my me us or an as be do so if no up go vs pt ep he im ve re ll don".split(" "));
+
+/** Words titles are padded with. They match like any other, but nobody means them when they say More. */
+const NOISE = new Set("entire process edition fundamental new old good great better worst perfect real right wrong first last next year years day days week month time times today ever never always big small thing things way ways people look looking need know want start stop end tip tips guide tutorial review complete ultimate easy simple beginner beginners introduction explained lesson lessons live shorts trailer update news recap highlights challenge vlog qa feat ft part series season chapter hour hours minute minutes min sec 4k hd story actually finally happened happens inside without through something everything anything nothing everyone someone another every each many much some any other same different step steps show shows watch see show can cant won doesnt didnt isnt mistake mistakes secret secrets truth reason reasons question questions answer answers watch".split(" "));
+
+const flat = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
+/** Scripts written without plural s or, for two of them, without spaces. Their words match anywhere in a text. */
+const EAST = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const stem = (w) => {
+  if (EAST.test(w) || w.length < 4) return w;
+  if (/(ss|us|is|ics)$/.test(w)) return w;
+  if (/[^aeiou]ies$/.test(w) && w.length > 5) return `${w.slice(0, -3)}y`;
+  if (/(ch|sh|x|z|ss)es$/.test(w)) return w.slice(0, -2);
+  return w.endsWith("s") ? w.slice(0, -1) : w;
 };
-const STOP = new Set("the and for with that this from your you are was how why what when who will can its his her our not but all one new into about have has more most than then they them their just out over get got make made does did using use via between after before under best top part vol episode video official full here there every really".split(" "));
-
 export const words = (s) =>
-  (String(s).toLowerCase().normalize("NFKD").match(/[\p{L}\p{N}]{3,}/gu) || [])
-    .map((w) => (w.length > 4 && w.endsWith("s") && !w.endsWith("ss") ? w.slice(0, -1) : w))
-    .filter((w) => !STOP.has(w) && !/^\d+$/.test(w));
+  (flat(s).match(/[\p{L}\p{N}]+/gu) || [])
+    .filter((w) => (w.length > 1 || EAST.test(w)) && !STOP.has(w) && !/^\d+$/.test(w))
+    .map(stem);
 export const terms = (item) => [...new Set(words(item.title))].slice(0, 10);
+/** A tester for "is this word in that text", the same for every script. */
+const reader = (s) => { const set = new Set(words(s)), raw = flat(s); return (w) => set.has(w) || (EAST.test(w) && raw.includes(w)); };
+/** What a person typed into "never show", taken literally: whole words, however short. */
+const banned = (s) => flat(s).split(/[,\n]/).flatMap((p) => { const w = p.trim(); return w ? [w] : []; }).flatMap((p) => (s.includes(",") ? [p] : p.split(/\s+/)));
+const contains = (text, w) => (EAST.test(w) ? text.includes(w) : ` ${text.replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${w.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `) || ` ${text.replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${w.replace(/[^\p{L}\p{N}]+/gu, " ").trim()}s `));
 
-export const blank = () => ({ terms: {}, by: {}, done: {} });
+export const blank = () => ({ terms: {}, by: {}, done: {}, shown: {} });
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+/** The interest's own words. Turning down one tennis video is not turning down tennis. */
+export const own = (feed) => new Set(words(`${feed.name} ${feed.query} ${feed.more || ""}`));
 
-/** Teach ONE profile. The caller chooses which; nothing here can reach a second one. */
-export function learn(profile, item, delta) {
+/** Teach ONE feed. The caller chooses which; nothing here can reach a second one. */
+export function learn(feed, item, delta) {
+  const mine = own(feed), profile = feed.profile;
   for (const t of terms(item)) {
+    if (mine.has(t) || NOISE.has(t)) continue;
     const v = clamp((profile.terms[t] || 0) + delta * 0.6, -3, 3);
     if (Math.abs(v) < 0.05) delete profile.terms[t]; else profile.terms[t] = +v.toFixed(2);
   }
@@ -46,76 +64,102 @@ function hash(s) {
   return (h >>> 0) / 4294967296;
 }
 
-/** Score one item for one feed and say why, largest reason first. */
-export function score(feed, item, now = Date.now()) {
-  const d = feed.dials, k = KIND[item.kind] || KIND.discussion, p = feed.profile;
-  const have = new Set(words(`${item.title} ${item.text}`));
-  const inTitle = new Set(words(item.title));
-  const q = words(feed.query);
-  const hit = q.length ? q.filter((w) => inTitle.has(w)).length / q.length * 0.7 + q.filter((w) => have.has(w)).length / q.length * 0.3 : 0;
-  const chosen = item.kind === "video" && (feed.channels || []).some((c) => c.name === item.by);
-  const days = item.at ? Math.max(0, (now - Date.parse(item.at)) / 864e5) : 400;
-  const more = words(feed.more || "").filter((w) => have.has(w));
-  const learned = terms(item).reduce((s, t) => s + (p.terms[t] || 0), 0);
-  const known = p.by[item.by] || 0;
-  const parts = [
-    [hit * 1.1 + (chosen ? 0.7 : 0), chosen ? `you chose ${item.by}` : hit ? `it matches “${feed.query}”` : ""],
-    [Math.exp(-days / 45) * 1.4 * (d.fresh / 100), days < 3 && d.fresh >= 60 ? "it is new, and you turned Learning something new up" : ""],
-    [(k.credible + (item.kind === "paper" ? Math.min(0.5, Math.log10(1 + item.score) / 5) - 0.35 : 0)) * (d.credible / 100), d.credible >= 60 && item.kind === "paper" ? "it is research, and you turned Scientific credibility up" : ""],
-    [k.hard * (d.hard / 100), d.hard >= 60 && k.hard >= 0.8 ? "you turned Intellectual challenge up" : ""],
-    [k.fun * (d.fun / 100), d.fun >= 60 && k.fun >= 0.6 ? "you turned Entertainment up" : ""],
-    [hash(`${feed.id}|${item.id}|${Math.floor(now / 864e5)}`) * 1.6 * (d.odd / 100), d.odd >= 50 ? "a wildcard for today" : ""],
-    [Math.tanh(learned / 3) * 1.3, learned > 0 ? "it is like things you kept here" : "it is like things you removed here"],
-    [Math.tanh(known / 2) * 0.8, known > 0 ? `you keep ${item.by} here` : `you skip ${item.by} here`],
-    [more.length ? 0.9 : 0, `you asked for more “${more[0]}”`],
-    [item.sent ? 5 : 0, `you sent this here from ${item.sent}`],
-  ];
-  return {
-    total: parts.reduce((s, x) => s + x[0], 0),
-    why: parts.filter((x) => x[1] && Math.abs(x[0]) > 0.12).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])).slice(0, 2).map((x) => x[1]),
-  };
+// What the words of one item add to what is known about its maker.
+const CUES = {
+  credible: [/\b(stud(y|ies)|research|evidence|paper|professor|scientists?|clinical|data|references?|sources?:|doi\.org|peer.reviewed)\b/i, /\b(shocking|insane|secret|destroy(s|ed)?|you won.t believe|miracle|hack)\b|!!|[\u{1F525}\u{1F631}]/iu],
+  hard: [/\b(theor(y|em)|lecture|explained|analysis|deep.dive|why|proof|principles?|advanced|mechanism|history of|engineering|physics|masterclass)\b/i, /\b(easy|easily|simple|quick|beginners?|basics|for kids|tips?|top \d+|\d+ (ways|things|minutes?)|vlog|haul|trailer|giveaway)\b/i],
+  fun: [/\b(challenge|funny|vs\.?|epic|crazy|i (tried|built|made|spent)|world.s|adventure|story|reacts?|best of|worst)\b|!/i, /\b(lecture|lesson|webinar|tutorial|conference|course|chapter|q&a|update|podcast)\b/i],
+};
+/** credible, hard, fun as 0-1. */
+export function traits(item) {
+  const t = /^\d{3}$/.test(item.t || "") ? item.t : KIND[item.kind] || KIND.discussion, s = `${item.title} ${item.text}`, out = {};
+  ["credible", "hard", "fun"].forEach((k, i) => { out[k] = clamp(+t[i] / 9 + (CUES[k][0].test(s) ? 0.2 : 0) - (CUES[k][1].test(s) ? 0.28 : 0), 0, 1); });
+  return out;
+}
+const age = (item, now) => (item.at ? Math.max(0, (now - Date.parse(item.at)) / 864e5) : 400);
+
+/** Where each item stands among what this feed could show today, 0-1. A dial then always has something
+ *  to choose between, even in a feed whose makers are much alike. */
+function standing(items, now) {
+  const at = new Map(items.map((i) => [i.id, {}])), n = Math.max(1, items.length - 1);
+  const t = new Map(items.map((i) => [i.id, traits(i)]));
+  for (const [k, of] of [["credible", (i) => t.get(i.id).credible], ["hard", (i) => t.get(i.id).hard], ["fun", (i) => t.get(i.id).fun], ["fresh", (i) => -age(i, now)]]) {
+    const sorted = items.map((i) => [of(i), i.id]).sort((a, b) => a[0] - b[0]);
+    for (let a = 0; a < sorted.length;) { let b = a; while (b + 1 < sorted.length && sorted[b + 1][0] === sorted[a][0]) b++; for (let j = a; j <= b; j++) at.get(sorted[j][1])[k] = (a + b) / 2 / n; a = b + 1; }
+  }
+  return at;
 }
 
-/** Order a feed. Already-handled items are gone; “less of” words are a hard no. */
-export function rank(feed, items, now = Date.now()) {
-  const less = new Set(words(feed.less || ""));
-  const seen = new Set();
-  const pool = [...(feed.sent || []), ...items]
-    .filter((i) => !feed.profile.done[i.id] && !seen.has(i.id) && seen.add(i.id))
-    .filter((i) => !less.size || !words(`${i.title} ${i.by}`).some((w) => less.has(w)))
-    .map((item) => ({ item, ...score(feed, item, now) }))
-    .sort((a, b) => b.total - a.total);
-  // Spread sources: each repeat of a maker or format in the recent run costs a little.
-  const out = [];
+/** Score one item for one feed and say why, largest reason first. */
+export function score(feed, item, now = Date.now(), stand = null) {
+  const d = feed.dials, p = feed.profile, st = stand || { ...traits(item), fresh: Math.exp(-age(item, now) / 45) };
+  const has = reader(`${item.title} ${item.text}`), title = reader(item.title);
+  const q = words(feed.query);
+  const hit = q.length ? q.filter(title).length / q.length * 0.7 + q.filter(has).length / q.length * 0.3 : 0;
+  const chosen = item.kind === "video" && (feed.channels || []).some((c) => c.name === item.by);
+  const days = age(item, now), more = words(feed.more || "").filter(has);
+  const learned = terms(item).reduce((s, t) => s + (p.terms[t] || 0), 0), known = p.by[item.by] || 0;
+  const want = (k) => (d[k] - 50) / 50, pull = (k, x = st[k]) => want(k) * (x - 0.5) * 2.2;
+  const day = Math.floor(now / 864e5), seen = p.shown?.[item.id], ignored = seen ? Math.min(3, seen[1] - (seen[0] === day ? 1 : 0)) : 0;
+  const says = (k, hi, lo) => (want(k) >= 0.2 && st[k] > 0.6 ? hi : want(k) <= -0.2 && st[k] < 0.4 ? lo : "");
+  const parts = [
+    [hit * 1.4, hit > 0.6 ? `it is about ${feed.name}` : ""],
+    [chosen ? 0.9 : 0, ""],
+    [Math.exp(-days / 30) * 0.7, days < 4 && want("fresh") < 0.2 ? "it just came out" : ""],
+    [item.top ? 0.35 - want("fresh") * 0.6 : 0, item.top && want("fresh") <= 0.4 ? `it is one of ${item.by}'s most watched` : ""],
+    [pull("credible"), says("credible", "it leans on evidence", "it is somebody's own take")],
+    [pull("fresh"), says("fresh", days < 4 ? "it just came out" : "it is recent", "it has stood the test of time")],
+    [pull("hard"), says("hard", "it makes you think", "it is easy to follow")],
+    [pull("fun"), says("fun", "it is fun to watch", "it gets to the point")],
+    [hash(`${feed.id}|${item.id}|${day}`) * 2.2 * (d.odd / 100) ** 1.5, d.odd >= 50 ? "it is a wildcard for today" : ""],
+    [Math.tanh(learned / 3) * 1.3, learned > 0 ? "it is like things you kept here" : "it is like things you removed here"],
+    [Math.tanh(known / 2) * 0.9, known > 0 ? `you keep ${item.by} here` : `you skip ${item.by} here`],
+    [more.length ? 0.9 : 0, `you asked for more “${more[0]}”`],
+    [-0.4 * ignored, ""],
+    [item.sent ? 8 : 0, `you sent this here from ${item.sent}`],
+  ];
+  const why = parts.filter((x) => x[1] && (item.sent && x[0] === 8 || Math.abs(x[0]) > 0.12)).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])).slice(0, 2).map((x) => x[1]);
+  // When the words do not say why it is here, the maker does.
+  if (chosen && hit < 0.3 && !item.sent) why.splice(0, why.length, `${item.by} is one of this feed's channels`, ...why.slice(0, 1));
+  return { total: parts.reduce((s, x) => s + x[0], 0), why };
+}
+
+/** What this feed could show at all: not handled, not banned, not a repeat, and on topic. */
+export function candidates(feed, items) {
+  const less = banned(feed.less || ""), q = words(feed.query), ids = new Set(), titles = new Set();
+  return [...(feed.sent || []), ...items].filter((i) => {
+    if (feed.profile.done[i.id] || ids.has(i.id)) return false;
+    ids.add(i.id);
+    if (less.length) { const t = flat(`${i.title} ${i.by}`); if (less.some((w) => contains(t, w))) return false; }
+    const same = `${i.by}|${flat(i.title)}`; if (titles.has(same)) return false; titles.add(same);
+    // A search engine's idea of a match is loose; a chosen channel's video is on topic by choice.
+    if (i.sent || i.kind === "video" || !q.length) return true;
+    const title = reader(i.title), all = reader(`${i.title} ${i.text}`);
+    return q.filter(title).length * 2 >= q.length || q.every(all);
+  });
+}
+
+/** Order a feed. `after` holds what is already on screen above, so that the spread carries on from it. */
+export function rank(feed, items, now = Date.now(), after = []) {
+  const all = candidates(feed, items), stand = standing(all, now), skip = new Set(after.map((i) => i.id));
+  const pool = all.filter((i) => !skip.has(i.id)).map((item) => ({ item, ...score(feed, item, now, stand.get(item.id)) })).sort((a, b) => b.total - a.total);
+  // Spread: each repeat of a maker in the recent run costs more than the one before.
+  const out = [], run = after.slice(-6).map((item) => ({ item }));
   while (pool.length) {
-    const recent = out.slice(-4);
     let best = 0, top = -Infinity;
-    for (let i = 0; i < Math.min(pool.length, 40); i++) {
+    const recent = run.slice(-6);
+    for (let i = 0; i < Math.min(pool.length, 90); i++) {
       const c = pool[i];
-      const s = c.total - recent.filter((r) => r.item.by === c.item.by).length * 0.5 - recent.filter((r) => r.item.kind === c.item.kind).length * 0.12;
+      const s = c.total - [0, 0.6, 1.5, 3, 5, 7, 9][recent.filter((r) => r.item.by === c.item.by).length] - (c.item.kind === "video" ? 0 : recent.filter((r) => r.item.kind === c.item.kind).length * 0.4);
       if (s > top) { top = s; best = i; }
     }
-    out.push(pool.splice(best, 1)[0]);
+    const [x] = pool.splice(best, 1); out.push(x); run.push(x);
   }
   return out;
 }
 
-/** What travels when an algorithm is shared: how it chooses, never what was watched. */
+/** What travels when an algorithm is shared: the choices, never what was learned from anybody's taps. */
 export function portable(feed) {
-  const { name, color, query, more, less, dials, src } = feed;
-  return { v: 1, name, color, query, more, less, dials, src, channels: feed.channels, terms: feed.profile.terms };
-}
-const str = (s, n) => (typeof s === "string" ? s.slice(0, n) : "");
-export function fromPortable(o, id) {
-  if (!o || o.v !== 1 || !str(o.name, 60).trim()) return null;
-  const dials = {};
-  for (const [k] of DIALS) dials[k] = clamp(Number(o.dials?.[k]) || 0, 0, 100);
-  const terms_ = {};
-  for (const [t, w] of Object.entries(o.terms || {}).slice(0, 400)) if (/^[\p{L}\p{N}]{3,40}$/u.test(t) && Number.isFinite(w)) terms_[t] = clamp(w, -3, 3);
-  return {
-    id, name: str(o.name, 60).trim(), color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#F2B705", query: str(o.query, 80), more: str(o.more, 200), less: str(o.less, 200), dials,
-    src: Array.isArray(o.src) ? o.src.filter((s) => ["youtube", "papers", "code", "podcasts", "discussions"].includes(s)) : ["youtube"],
-    channels: (Array.isArray(o.channels) ? o.channels : []).filter((c) => /^UC[\w-]{22}$/.test(c?.id)).slice(0, 10).map((c) => ({ id: c.id, name: str(c.name, 80) })),
-    profile: { terms: terms_, by: {}, done: {} }, sent: [], made: Date.now(),
-  };
+  const { name, color, query, more, less, dials, src, channels } = feed;
+  return { v: 1, name, color, query, more, less, dials, src, channels };
 }

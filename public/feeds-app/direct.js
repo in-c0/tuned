@@ -1,6 +1,6 @@
 // Sources the browser asks itself. Both publish open, cross-origin APIs, and both turn away the
 // shared addresses a server on Cloudflare has to use. Same item shape as src/discover.ts.
-const clip = (s, n) => (typeof s === "string" ? s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, n) : "");
+const clip = (s, n) => (typeof s === "string" ? s.replace(/<[^>]+>/g, " ").replace(/\b(https?:\/\/|www\.)\S+/g, "").replace(/\s+/g, " ").trim().slice(0, n) : "");
 const num = (n) => (Number.isFinite(+n) ? +n : 0);
 const iso = (s) => { const t = Date.parse(s || ""); return Number.isNaN(t) ? "" : new Date(t).toISOString(); };
 const https = (s) => (typeof s === "string" && s.startsWith("https://") ? s : "");

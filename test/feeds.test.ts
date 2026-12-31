@@ -6,10 +6,14 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import schemaSql from "../schema.sql?raw";
 import worker from "../src/index";
 import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
+import { INTERESTS, lookup } from "../src/catalog";
+import { channelsFor } from "../src/interest-channels";
 // @ts-expect-error plain browser module, no types
-import { blank, learn, rank, score, portable, fromPortable } from "../public/feeds-app/rank.js";
+import { DIALS, blank, learn, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
 import { STARTERS } from "../public/feeds-app/starters.js";
+// @ts-expect-error plain browser module, no types
+import { cleanFeed, cleanState, mergeInto } from "../public/feeds-app/store.js";
 // @ts-expect-error plain browser module, no types
 import { parsePapers, parsePodcasts } from "../public/feeds-app/direct.js";
 
@@ -26,16 +30,16 @@ describe("each feed owns its algorithm", () => {
   it("teaching one feed leaves another byte-identical", () => {
     const physics = feed(), cakes = feed({ id: "b", name: "Cakes" });
     const before = JSON.stringify(cakes);
-    learn(physics.profile, item("1", "Entanglement explained"), 1);
+    learn(physics, item("1", "Entanglement explained"), 1);
     expect(Object.keys(physics.profile.terms)).toContain("entanglement");
     expect(JSON.stringify(cakes)).toBe(before);
   });
   it("moves like items up after a keep, and down after a removal", () => {
     const f = feed(), a = item("1", "Entanglement and Bell tests"), b = item("2", "Superconductors at home");
     const s0 = score(f, a, NOW).total;
-    learn(f.profile, item("9", "Entanglement explained"), 1);
+    learn(f, item("9", "Entanglement explained"), 1);
     expect(score(f, a, NOW).total).toBeGreaterThan(s0);
-    learn(f.profile, item("8", "Superconductors rant"), -1);
+    learn(f, item("8", "Superconductors rant"), -1);
     expect(score(f, b, NOW).why.join()).toContain("like things you removed here");
   });
   it("ranks on topic above off topic", () => {
@@ -50,28 +54,116 @@ describe("each feed owns its algorithm", () => {
     const top = rank(f, [item("q", "Quantum physics lecture")], NOW)[0];
     expect(top.item.id).toBe("cake"); expect(top.why[0]).toBe("you sent this here from Baking");
   });
-  it("lets a dial change the order", () => {
-    const paper = item("p", "Quantum physics", { kind: "paper", score: 500 }), clip = item("v", "Quantum physics");
-    expect(rank(feed({ dials: { credible: 100, fresh: 0, hard: 100, odd: 0, fun: 0 } }), [clip, paper], NOW)[0].item.id).toBe("p");
-    expect(rank(feed({ dials: { credible: 0, fresh: 0, hard: 0, odd: 0, fun: 100 } }), [paper, clip], NOW)[0].item.id).toBe("v");
+  it("lets every dial choose between videos, not only between formats", () => {
+    const makers = ["951", "259", "555", "870", "129", "743", "318", "664"];
+    const pool = Array.from({ length: 80 }, (_, i) => item(`v${i}`, `Quantum physics ${String.fromCharCode(97 + (i % 26))}${i}x`, { by: `maker ${i % 8}`, t: makers[i % 8], at: new Date(NOW - i * 5 * 864e5).toISOString() }));
+    for (const [k] of DIALS) {
+      const at = (v: number) => new Set(rank(feed({ dials: { credible: 50, fresh: 50, hard: 50, odd: 50, fun: 50, [k]: v } }), pool, NOW).slice(0, 10).map((r: any) => r.item.id));
+      const low = at(0), high = at(100);
+      expect([...high].filter((x) => !low.has(x)).length, k).toBeGreaterThanOrEqual(3);
+    }
   });
+  it("never holds the interest's own words against it", () => {
+    const f = feed(); learn(f, item("1", "Quantum physics drama explodes"), -1);
+    expect(f.profile.terms).not.toHaveProperty("quantum"); expect(f.profile.terms).not.toHaveProperty("physics"); expect(f.profile.terms.drama).toBeLessThan(0);
+  });
+  it("takes a never-show word literally, however short, in any script", () => {
+    const pool = [item("1", "Is AI physics?"), item("2", "Quantum physics in Maine"), item("3", "양자역학 차 한잔")];
+    expect(rank(feed({ less: "AI" }), pool, NOW).map((r: any) => r.item.id).sort()).toEqual(["2", "3"]);
+    expect(rank(feed({ less: "차" }), pool, NOW).map((r: any) => r.item.id).sort()).toEqual(["1", "2"]);
+  });
+  it("finds a Korean word with its particle attached, and drops off-topic search results", () => {
+    const f = feed({ name: "한국 도자기", query: "한국 도자기" });
+    const out = rank(f, [item("a", "도자기를 빚는 한국 장인", { kind: "podcast" }), item("b", "Boulder Dash is hard", { kind: "discussion" })], NOW);
+    expect(out.map((r: any) => r.item.id)).toEqual(["a"]);
+  });
+  it("shows one of two identical uploads and rests what was ignored for days", () => {
+    const twins = rank(feed(), [item("1", "Physics live", { by: "m" }), item("2", "Physics LIVE", { by: "m" })], NOW); expect(twins).toHaveLength(1);
+    const f = feed(), a = item("1", "Quantum physics lecture"), fresh = score(f, a, NOW).total; f.profile.shown["1"] = [Math.floor(NOW / 864e5) - 1, 3];
+    expect(score(f, a, NOW).total).toBeLessThan(fresh);
+  });
+  it("keeps words readable", () => expect(words("Tennis matches, physics & cafés")).toEqual(["tennis", "match", "physics", "cafe"]));
 });
 
 describe("a shared algorithm", () => {
-  it("carries how the feed chooses and nothing that was watched", () => {
-    const f = feed({ sent: [item("secret", "Private thing")] }); f.profile.done["yt:watched1234"] = 1; learn(f.profile, item("1", "Entanglement"), 1);
+  it("carries the choices, and nothing that was watched or taught", () => {
+    const f = feed({ sent: [item("secret", "Private thing")] }); f.profile.done["yt:watched1234"] = 1; learn(f, item("1", "Entanglement"), 1);
     const out = JSON.stringify(portable(f));
-    expect(out).toContain("entanglement"); expect(out).not.toContain("watched1234"); expect(out).not.toContain("Private thing"); expect(out).not.toContain("maker 1");
+    expect(out).toContain("quantum physics"); for (const no of ["entanglement", "watched1234", "Private thing", "maker 1"]) expect(out).not.toContain(no);
   });
-  it("survives a round trip and refuses junk", () => {
-    const f = fromPortable(JSON.parse(JSON.stringify(portable(feed()))), "new");
-    expect(f.id).toBe("new"); expect(f.query).toBe("quantum physics");
-    expect(fromPortable({ v: 1, name: "" }, "x")).toBeNull(); expect(fromPortable(null, "x")).toBeNull();
-    const bad = fromPortable({ v: 1, name: "x", color: "red;}", terms: { "<img>": 9, okay: 99 }, channels: [{ id: "nope" }], dials: { credible: 900 } }, "x");
-    expect(bad.color).toBe("#F2B705"); expect(bad.terms).toBeUndefined(); expect(bad.profile.terms).toEqual({ okay: 3 }); expect(bad.channels).toEqual([]); expect(bad.dials.credible).toBe(100);
+  it("refuses junk and repairs the rest", () => {
+    expect(cleanFeed({ name: "" })).toBeNull(); expect(cleanFeed(null)).toBeNull();
+    const id = "UC7_gcs09iThXybpVgjHZ_7g", bad = cleanFeed({ id: "abcd1234", name: "x", color: "red;}", channels: [{ id: "nope" }, { id }, { id }], src: ["youtube", "youtube", "evil"], dials: { credible: 900 }, profile: 3 });
+    expect(bad).toMatchObject({ color: "#F2B705", channels: [{ id }], src: ["youtube"], dials: { credible: 100, fun: 50 }, sent: [], log: [] });
+    expect(cleanState({ feeds: [null, 4, { id: "good1234", name: "Good" }, { id: "good1234", name: "Twin" }] }).feeds.map((f: any) => f.name)).toEqual(["Good"]);
   });
   it("starters are well formed", () => {
-    for (const s of STARTERS) expect(fromPortable({ v: 1, ...s }, "x").channels.length, s.name).toBe(s.channels.length);
+    for (const s of STARTERS) expect(cleanFeed({ ...s, id: "abcd1234" }).channels.length, s.name).toBe(s.channels.length);
+  });
+});
+
+describe("the same feeds in two places", () => {
+  const f = (id: string, u: number, over = {}) => cleanFeed({ id, name: id, u, ...over });
+  it("keeps what each side added, and keeps a deleted feed deleted", () => {
+    const here = { feeds: [f("aaaa", 5), f("bbbb", 5)], gone: {} };
+    mergeInto(here, { feeds: [f("aaaa", 9, { name: "Renamed" }), f("cccc", 1)], gone: { bbbb: 7 } });
+    expect(here.feeds.map((x: any) => x.name)).toEqual(["Renamed", "cccc"]);
+    mergeInto(here, { feeds: [f("bbbb", 99)], gone: {} }); expect(here.feeds.map((x: any) => x.id)).toEqual(["aaaa", "cccc"]);
+  });
+  it("unites what both sides handled when both changed, and trusts an undo when only one did", () => {
+    const mine = { feeds: [f("aaaa", 6, { profile: { done: { x: 1 } } })], gone: {} };
+    mergeInto(mine, { feeds: [f("aaaa", 8, { profile: { done: { y: 1 } } })], gone: {} }, { aaaa: 3 });
+    expect(Object.keys(mine.feeds[0].profile.done).sort()).toEqual(["x", "y"]);
+    const quiet = { feeds: [f("aaaa", 6, { profile: { done: { x: 1 } } })], gone: {} };
+    mergeInto(quiet, { feeds: [f("aaaa", 8)], gone: {} }, { aaaa: 6 }); expect(quiet.feeds[0].profile.done).toEqual({});
+  });
+});
+
+describe("an interest somebody typed", () => {
+  it("finds the listed channels by name, other word, plural and nearest phrase", () => {
+    for (const p of ["carburetors", "Carburetor", "vintage carburetors"]) expect(lookup(p.toLowerCase()).channels.length, p).toBeGreaterThanOrEqual(4);
+    expect(lookup("carburetor").exact).toBe(true); expect(lookup("vintage carburetors").exact).toBe(false); expect(lookup("cello")).toMatchObject({ exact: false }); expect(lookup("cello").channels.length).toBeGreaterThan(2); expect(lookup("zzzz")).toEqual({ exact: false, channels: [] });
+    expect(new Set(INTERESTS.map(([n]) => n.toLowerCase())).size).toBe(INTERESTS.length);
+  });
+  it("trusts the model only as far as YouTube confirms, remembers the answer and asks once", async () => {
+    const real = "UCaaaaaaaaaaaaaaaaaaaaaa", other = "UCbbbbbbbbbbbbbbbbbbbbbb";
+    const atom = (name: string) => `<feed><title>Videos</title>${Array.from({ length: 5 }, (_, i) => `<entry><yt:videoId>abcdefghij${i}</yt:videoId><title>${name} ${i}</title><author><name>${name}</name></author><published>2099-01-0${i + 1}</published></entry>`).join("")}</feed>`;
+    vi.stubGlobal("fetch", async (u: string) => {
+      const s = String(u);
+      if (s.endsWith("/@goodones")) return new Response(`<link rel="canonical" href="https://www.youtube.com/channel/${real}">`);
+      if (s.endsWith("/@offtopic")) return new Response(`<link rel="canonical" href="https://www.youtube.com/channel/${other}">`);
+      if (s.includes("UULF")) return new Response(atom(s.includes("UULFaaaa") ? "Bonsai Lab" : "Car Talk"));
+      return new Response("no", { status: 404 });
+    });
+    let calls = 0;
+    const AI = { run: async () => (++calls === 1 ? { response: 'Sure: ["@goodones","offtopic","invented1"]' } : { response: [{ n: 0, about: true, credible: 7, challenge: 4, fun: 12 }, { n: 1, about: false }] }) };
+    const e = { DB: env.DB as D1Database, AI };
+    expect(await channelsFor("Kokedama", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model" });
+    expect(await channelsFor("kokedama", e)).toMatchObject({ by: "model" }); expect(calls).toBe(2);
+    expect(await (env.DB as D1Database).prepare("SELECT traits FROM channel_traits WHERE id = ?").bind(real).first()).toEqual({ traits: "749" });
+  });
+  it("says it has nothing rather than failing when the model is away", async () => {
+    expect(await channelsFor("qwertyish", { DB: env.DB as D1Database, AI: { run: async () => { throw new Error("down"); } } })).toEqual({ channels: [], by: "none" });
+  });
+});
+
+describe("a kept copy", () => {
+  const id = "a".repeat(64), blob = "x".repeat(40);
+  const put = async (path: string, body: unknown) => { const ctx = createExecutionContext(); const r = await worker.fetch(new Request(`https://tuned.test/api/keep/${path}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), env as never, ctx); await waitOnExecutionContext(ctx); return r; };
+  it("stores a version, refuses to overwrite one its writer has not seen, and can be deleted", async () => {
+    expect((await get(`/api/keep/${id}`)).status).toBe(404);
+    expect(await (await put(id, { rev: 0, blob })).json()).toEqual({ rev: 1 });
+    expect((await put(id, { rev: 0, blob })).status).toBe(409);
+    expect(await (await put(id, { rev: 1, blob: blob + "y" })).json()).toEqual({ rev: 2 });
+    expect((await put(id, { rev: 1, blob })).status).toBe(409);
+    const r = await get(`/api/keep/${id}`); expect(r.headers.get("cache-control")).toBe("no-store"); expect(await r.json()).toEqual({ rev: 2, blob: blob + "y" });
+    const ctx = createExecutionContext(); await worker.fetch(new Request(`https://tuned.test/api/keep/${id}`, { method: "DELETE" }), env as never, ctx); await waitOnExecutionContext(ctx);
+    expect((await get(`/api/keep/${id}`)).status).toBe(404);
+  });
+  it("takes only what the page writes", async () => {
+    expect((await put("short", { rev: 0, blob })).status).toBe(404);
+    expect((await put(id, { rev: 0, blob: "<script>" })).status).toBe(400);
+    expect((await put(id, { rev: 0, blob: "x".repeat(700_001) })).status).toBe(413);
   });
 });
 

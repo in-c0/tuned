@@ -1,0 +1,12 @@
+{
+  "id": "tuned-launch-ready",
+  "principal": "Ji",
+  "intent": "but before we fix the ad, we need to fix the app. /superengineer iterate until assembled TOE approves the app end-to-end for launch-ready with a very high overall score and confidence for target metrics.",
+  "actions": ["edit", "push", "merge", "deploy"],
+  "targets": ["in-c0/tuned:*"],
+  "forbidden": ["force-push", "delete-branch", "commit-secret", "purchase", "message-outside", "openai-api", "claude-api", "publish-ad"],
+  "ask_ji": ["publish-ad", "post", "email", "create-key"],
+  "usd": 0,
+  "valid_until": "2027-01-14T00:00:00Z",
+  "evidence": "Ji's message in this session, 2026-12-31 20:17 Sydney; standing merge and deploy authorization in in-c0/tuned CLAUDE.md"
+}

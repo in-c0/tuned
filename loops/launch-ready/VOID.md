@@ -1,0 +1,1 @@
+void-log-0.jsonl: the first start of this loop. The check writer finished editing its files after it, so the seal broke before any iteration began. Started again with the final files; nothing had been judged.

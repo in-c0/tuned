@@ -91,6 +91,12 @@ const PULSE_PREFIX = "/api/pulse/";
 // widens the "outside the allowlist" assertion below — so `NEVER_HERE` names them separately and
 // is asserted on its own. Anything added to PULSE_COUNTERS for another page belongs in both lists.
 const ALLOWED = [
+  "feeds_typed",
+  "feeds_started",
+  "feeds_played",
+  "feeds_steered",
+  "feeds_back_day1",
+  "feeds_back_day7",
   "landing_render",
   "landing_engage",
   "application_start",
@@ -106,7 +112,7 @@ const ALLOWED = [
 // `find_follow_open` and `find_follow_rss` are that page's follow dialog, added 2026-09-18 and
 // deliberately separate names from the feed page's pair: they belong to the same different
 // script, and they must never fire on `/` for the same reason.
-const NEVER_HERE = ["follow_open", "feed_render", "follow_rss", "item_render", "find_follow_open", "find_follow_rss"];
+const NEVER_HERE = ["feeds_typed", "feeds_started", "feeds_played", "feeds_steered", "feeds_back_day1", "feeds_back_day7", "follow_open", "feed_render", "follow_rss", "item_render", "find_follow_open", "find_follow_rss"];
 
 // The one pulse on this page that asks nothing of the visitor. Every other name here is
 // interaction-gated, and that difference is what the assertions below are built around.
