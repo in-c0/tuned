@@ -14,3 +14,7 @@ lookups are switched off, so a very obscure interest may ask for a channel.
 Answer in under 450 words: verdict line `VERDICT: X better | Y better | tie` for the whole experience; then the three moments that
 decided it; then, for the better one, every defect you met, most serious first, with what you did and what happened; then a 0-10
 launch score for each. "Tie" is a fair answer.
+
+For this comparison also do these ordinary things in both: play a video, then move a dial and look at something else; on the wall open
+"Keep my feeds", open that link in a second separate browser context, teach the feed in one and merely open it in the other, reload both;
+delete the online copy in one and go on using the other; type "sourdough baking", "chess openings" and "saxophone".

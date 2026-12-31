@@ -170,6 +170,10 @@ export async function peek(secret) {
   return { rev: j.rev, state: await unseal(key, j.blob) };
 }
 function forgetKey() { kept = null; remember(); }
+/** Told when another device deleted the online copy, so that the page can say so. */
+let onDeleted = () => {};
+export const whenDeleted = (fn) => { onDeleted = fn; };
+const deletedElsewhere = () => { forgetKey(); onDeleted(); };
 export function adopt(secret, found) { pull(); mergeInto(state, found.state); kept = { secret, rev: found.rev }; sentAs = ""; remember(); write(); schedule(); }
 export async function startKeeping() {
   if (!kept) kept = { secret: b64(crypto.getRandomValues(new Uint8Array(16))), rev: 0 };
@@ -189,7 +193,7 @@ async function doPush() {
   for (let i = 0; i < 4 && kept?.secret === secret; i++) {
     const now = JSON.stringify(state); if (kept.rev && now === sentAs) return;
     const r = await fetch(`/api/keep/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rev: kept.rev, blob: await seal(key, state) }) });
-    if (r.status === 410) return forgetKey();
+    if (r.status === 410) return deletedElsewhere();
     if (r.ok) { if (kept) { kept.rev = (await r.json()).rev; remember(); } sentAs = now; return; }
     if (r.status !== 409) throw new Error(String(r.status));
     await fetchInto(secret);
@@ -198,7 +202,7 @@ async function doPush() {
 /** The same knowledge can be written down in a different order. */
 const canon = (x) => JSON.stringify(x, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : k === "feeds" ? [...v].sort((a, b) => (a.id < b.id ? -1 : 1)) : v));
 async function fetchInto(secret) {
-  let found; try { found = await peek(secret); } catch (e) { if (e instanceof Deleted) return forgetKey(); throw e; }
+  let found; try { found = await peek(secret); } catch (e) { if (e instanceof Deleted) return deletedElsewhere(); throw e; }
   if (!kept) return;
   kept.rev = found ? found.rev : 0;
   if (found) { const theirs = canon(found.state); pull(); mergeInto(state, found.state); write(); if (canon(state) === theirs) sentAs = JSON.stringify(state); }
