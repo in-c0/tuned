@@ -26,3 +26,12 @@ The build changed after round 1. Read your seat's `reviews/approve-1-<field>.md`
 then look for new ones the changes may have caused. The AI step is still off on this machine; production (https://justtuned.com/feeds, reachable with the
 same Playwright settings, and `curl https://justtuned.com/api/discover/channels?q=...`) has it on: you may make at most 15 lookups there.
 Report file: `reviews/approve-2-<field>.md`, same format, at most 450 words.
+
+## Round 3, final (2027-01-01): judge what is live
+Judge PRODUCTION: https://justtuned.com/feeds, with a fresh browser profile. Nothing local. Read your seat's latest `reviews/approve-*-<field>.md`, retest every
+defect and limit listed there, then use the page the way a stranger from the ad would (type two interests of your own, open them, use More / Not here / Send to, come back).
+At most 6 new typed interests: lookups are limited per address and all seats share this one. If a lookup answers "busy", say so and do not count it as a defect of relevance.
+Measured since round 2, by people who did not build it (`loops/launch-ready/reviews/holdout-1.md`): how often a stranger's interest gets eight relevant videos, and how long it takes.
+Known and not fixable by code: nobody from outside has used it yet; YouTube's own search needs a key only the owner can create; no real iPhone was used.
+The ad is NOT published by this approval. The owner decides that separately.
+Report: `reviews/approve-3-<field>.md`, same format, at most 450 words. State separately: may a small first group (about 100 people) be sent? may a paid campaign start?

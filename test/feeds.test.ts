@@ -186,7 +186,7 @@ describe("what one address may do in a day", () => {
   });
   it("asks again for a thin answer after a day, and never forgets it when the model is away", async () => {
     const db = env.DB as D1Database, one = [{ id: "UCeeeeeeeeeeeeeeeeeeeeee", name: "Only One" }];
-    const put = (h: number) => db.prepare("INSERT OR REPLACE INTO interest_channels (phrase, channels, made_at) VALUES ('8|thinly', ?, strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").bind(JSON.stringify(one), `-${h} hours`).run();
+    const put = (h: number) => db.prepare("INSERT OR REPLACE INTO interest_channels (phrase, channels, made_at) VALUES ('9|thinly', ?, strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").bind(JSON.stringify(one), `-${h} hours`).run();
     let asked = 0; const e = { DB: db, AI: { run: async () => { asked++; throw new Error("down"); } } };
     await put(2); expect(await channelsFor("thinly", e)).toEqual({ channels: one, by: "model" }); expect(asked).toBe(0);
     await put(30); expect(await channelsFor("thinly", e)).toMatchObject({ channels: one, by: "busy" }); expect(asked).toBeGreaterThan(0);
