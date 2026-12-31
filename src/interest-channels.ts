@@ -15,13 +15,13 @@ import { unxml } from "./discover";
 export type Channel = { id: string; name: string };
 export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy"; near?: string; looked?: Looked };
 /** How the last search went: named by the models, real on YouTube, about the interest. For whoever has to find out why a feed is thin. */
-export type Looked = { named: number; real: number; kept: number };
+export type Looked = { named: number; real: number; kept: number; by?: string; not?: string[] };
 type Env = { DB: D1Database; AI?: AiRunner; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } };
 /** We could not look. Different from having looked and found nobody, and never remembered as that. */
 class CouldNotLook extends Error {}
 
 /** Naming real channels takes a model that has read a great deal; judging a list of titles does not. */
-export const PROPOSER = "@cf/moonshotai/kimi-k2.6";
+export const PROPOSERS = ["@cf/moonshotai/kimi-k2.6", "@cf/zai-org/glm-5.2", "@cf/google/gemma-4-26b-a4b-it"];
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** A ceiling on what strangers can make this account spend in a UTC day. */
 export const MAX_MODEL_LOOKUPS_PER_DAY = 600;
@@ -71,24 +71,26 @@ async function mayAsk(db: D1Database): Promise<boolean> {
 }
 
 const whole = (text: string) => (text.match(/\{[^{}]*\}/g) ?? []).flatMap((o) => { try { return [JSON.parse(o) as unknown]; } catch { return []; } });
-/** The first JSON array in whatever the model wrote, or nothing. */
-export function jsonArray(out: unknown): unknown[] {
-  const o = out as { response?: unknown; choices?: { message?: { content?: unknown } }[] } | null;
-  const r = o?.response ?? o?.choices?.[0]?.message?.content;
-  if (Array.isArray(r)) return r;
-  const text = typeof r === "string" ? r : JSON.stringify(r ?? "");
+/** What a model wrote, in whichever of the two shapes Workers AI returns it. */
+function written(out: unknown): string {
+  const o = out as { response?: unknown; choices?: { message?: { content?: unknown } }[] } | null, r = o?.response ?? o?.choices?.[0]?.message?.content;
+  return typeof r === "string" ? r : r ? JSON.stringify(r) : "";
+}
+/** The JSON array in it, or whatever whole objects there are when it was cut short; null when it is not a list at all. */
+export function jsonArray(text: string): unknown[] | null {
   const m = text.match(/\[[\s\S]*\]/);
-  if (!m) return whole(text);
-  try { const a = JSON.parse(m[0]); if (Array.isArray(a)) return a; } catch { /* cut short, or a stray comma: take what is whole */ }
-  return whole(text);
+  if (m) try { const a = JSON.parse(m[0]); if (Array.isArray(a)) return a; } catch { /* a stray comma, or cut short */ }
+  const parts = whole(text);
+  return parts.length ? parts : null;
 }
 async function ask(ai: AiRunner, model: string, system: string, user: string, max_tokens: number, wait = 20_000): Promise<unknown[]> {
-  const run = ai.run(model, { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens, temperature: 0.2, ...(model === PROPOSER ? { chat_template_kwargs: { thinking: false } } : {}) });
+  // Reasoning first and answering second would spend the whole allowance on the first.
+  const quiet = model === MODEL ? {} : { chat_template_kwargs: { thinking: false, enable_thinking: false } };
+  const run = ai.run(model, { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens, temperature: 0.2, ...quiet });
   const out = await Promise.race([run, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
-  if (out === null) throw new CouldNotLook("the model did not answer");
-  const list = jsonArray(out);
-  // An empty list is an answer. Prose is not.
-  if (!list.length && !/\[\s*\]/.test(JSON.stringify(out))) throw new CouldNotLook("the model did not answer in a list");
+  if (out === null) throw new CouldNotLook("no answer in time");
+  const text = written(out), list = jsonArray(text);
+  if (!list) { const c = (out as { choices?: { finish_reason?: string }[] }).choices?.[0]; throw new CouldNotLook(`not a list: ${c ? `finish ${c.finish_reason}` : `keys ${Object.keys(out as object).join()}`}, ${text.length} characters`); }
   return list;
 }
 
@@ -131,10 +133,17 @@ async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]>
   const system = "You know YouTube well. Reply with only a JSON array of objects like {\"name\":\"Bonsai Empire\",\"handle\":\"BonsaiEmpire\"}: YouTube channels, each with its @handle without the @. Every one is checked afterwards, so include those you only half remember rather than stopping short.";
   const want = (who: string) => `Up to 16 channels that make regular long videos specifically about this interest: ${who}. Different creators. If the interest is written in a language other than English, prefer channels in that language.\nInterest: ${JSON.stringify(q)}`;
   // Two questions at once: one list alone tends to be the same few famous names, or none for a narrow interest.
-  const lists = await Promise.allSettled(["the best known, best first", "specialists, practitioners, teachers, shops, museums, clubs and associations, large or small"].map((who) => ask(env.AI!, PROPOSER, system, want(who), 900, 22_000)));
-  let names = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
-  // The larger model knows more channels; the smaller one stands in when it is busy or gone.
-  if (!names.length) names = await ask(env.AI, MODEL, system, want("the best known, best first"), 900);
+  const kinds = ["the best known, best first", "specialists, practitioners, teachers, shops, museums, clubs and associations, large or small"];
+  // The larger models know more channels. Each stands in for the one before; the small one comes last.
+  let names: unknown[] = [];
+  for (const model of [...PROPOSERS, MODEL]) {
+    const lists = await Promise.allSettled((model === MODEL ? kinds.slice(0, 1) : kinds).map((who) => ask(env.AI!, model, system, want(who), 2000, 18_000)));
+    names = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
+    if (lists.some((l) => l.status === "fulfilled")) { looked_.by = model.split("/").pop(); break; }
+    const why = (lists[0] as PromiseRejectedResult).reason;
+    (looked_.not ??= []).push(`${model.split("/").pop()}: ${String(why?.message ?? why).slice(0, 120)}`);
+  }
+  if (!looked_.by) throw new CouldNotLook("no model answered");
   const handles = [...new Set((names as { name?: unknown; handle?: unknown }[]).flatMap((n) => {
     // Models remember names better than handles, and a handle is often the name in one word.
     const of = (x: unknown) => (typeof x === "string" ? x.replace(/^.*@/, "").replace(/[\s'’&!.,:|()]+/g, "") : "");
@@ -167,7 +176,7 @@ async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]>
 export async function channelsFor(q: string, env: Env, address = "", seen: (name: string) => void = () => {}): Promise<Answer> {
   const listed = lookup(q.toLowerCase());
   // The number goes up when answers are found in a better way, so that old ones are asked again.
-  const phrase = `4|${q.toLowerCase()}`;
+  const phrase = `5|${q.toLowerCase()}`;
   if (listed.exact && listed.channels.length >= ENOUGH) return { channels: listed.channels, by: "list" };
   let found: Channel[] = [], unsure = false, looked: Looked | undefined;
   try {
