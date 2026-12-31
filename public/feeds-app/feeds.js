@@ -2,6 +2,7 @@
 // thing that can ever leave it, and only when its owner copies a link.
 import { DIALS, blank, learn, rank, portable, fromPortable } from "./rank.js";
 import { STARTERS } from "./starters.js";
+import { DIRECT } from "./direct.js";
 
 const KEY = "tuned.feeds.v1";
 const app = document.getElementById("app");
@@ -30,11 +31,20 @@ const nextColor = () => COLORS.find((c) => !state.feeds.some((f) => f.color === 
 // ---------- discovery ----------
 const cache = new Map();
 function sig(f) { return JSON.stringify([f.query, f.channels.map((c) => c.id), f.src]); }
+async function gather(f) {
+  const mine = f.src.filter((s) => DIRECT[s]), theirs = f.src.filter((s) => !DIRECT[s]), phrase = f.query.trim();
+  const q = new URLSearchParams({ q: phrase, yt: f.src.includes("youtube") ? f.channels.map((c) => c.id).join(",") : "", src: theirs.join(",") });
+  const server = !theirs.length || (!phrase && !f.channels.length) ? Promise.resolve({ items: [], sources: [] })
+    : fetch(`/api/discover?${q}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(() => ({ items: [], sources: theirs.map((name) => ({ name, ok: false, n: 0 })) }));
+  const direct = mine.map((name) => (phrase ? DIRECT[name](phrase) : Promise.resolve([])).then((items) => ({ items, sources: [{ name, ok: true, n: items.length }] }), () => ({ items: [], sources: [{ name, ok: false, n: 0 }] })));
+  const all = await Promise.all([server, ...direct]), sources = all.flatMap((r) => r.sources);
+  if (sources.length && sources.every((s) => !s.ok)) throw new Error("no source answered");
+  return { items: all.flatMap((r) => r.items), sources };
+}
 async function load(f) {
   const k = sig(f), hit = cache.get(f.id);
   if (hit && hit.k === k) return hit.p;
-  const q = new URLSearchParams({ q: f.query, yt: f.src.includes("youtube") ? f.channels.map((c) => c.id).join(",") : "", src: f.src.join(",") });
-  const p = fetch(`/api/discover?${q}`).then(async (r) => { if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status); return r.json(); });
+  const p = gather(f);
   cache.set(f.id, { k, p }); p.catch(() => cache.delete(f.id));
   return p;
 }

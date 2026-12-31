@@ -8213,3 +8213,4 @@ No item published, amended, retracted or restored. No fork text edited and no th
 - **Built:** `/feeds` (independent feeds, dials, more/never words, sources, YouTube channels, learned terms you can delete, send an item to the feed where it belongs, duplicate, share link, export) and `/api/discover` (YouTube channel feeds, OpenAlex, GitHub, Apple Podcasts, Hacker News).
 - **Not built, so not claimed anywhere:** Reddit, X and Instagram sources (Reddit answers 403 to servers; the others need paid or approved API access), an algorithm marketplace, sync between devices, linking existing YouTube accounts.
 - **Limit:** without a `YOUTUBE_API_KEY` Worker secret the YouTube lane is the channels a feed lists; with one, the same code also searches.
+- **Measured in production the same day:** OpenAlex and Apple Podcasts refuse Cloudflare's shared addresses, so the page asks both from the visitor's browser (`public/feeds-app/direct.js`); both allow it.

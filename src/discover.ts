@@ -6,6 +6,10 @@
 // search phrase and a list of public YouTube channel ids, and what leaves is a list of public
 // links with their provenance. Ranking happens on the device that owns the algorithm.
 //
+// Research papers and podcasts are not here: OpenAlex and Apple refuse Cloudflare's shared addresses
+// (measured in production, 2026-12-31) and both allow browsers, so the page asks them directly
+// (public/feeds-app/direct.js).
+//
 // Every upstream is a documented public endpoint, and a source that fails is REPORTED as failed
 // (`sources[].ok`), never silently dropped: an empty lane and a broken lane are different facts.
 import { Hono } from "hono";
@@ -30,7 +34,7 @@ export type Found = {
 type Env = { Bindings: { DB: D1Database; YOUTUBE_API_KEY?: string } };
 const UA = { "user-agent": "Tuned/1.0 (+https://justtuned.com)" };
 const CACHE_SECONDS = 1800;
-export const SOURCES = ["youtube", "papers", "code", "podcasts", "discussions"] as const;
+export const SOURCES = ["youtube", "code", "discussions"] as const;
 type Source = (typeof SOURCES)[number];
 export const MAX_CHANNELS = 10;
 
@@ -116,37 +120,11 @@ async function youtube(q: string, channels: string[], key?: string): Promise<Fou
   return ok.flatMap((d) => d.value);
 }
 
-async function papers(q: string): Promise<Found[]> {
-  const since = new Date(Date.now() - 3 * 365 * 864e5).toISOString().slice(0, 10);
-  const d = await getJson(
-    `https://api.openalex.org/works?filter=title_and_abstract.search:${encodeURIComponent(q.replace(/[,|:]/g, " "))},from_publication_date:${since},has_abstract:true,indexed_in:crossref|pubmed|arxiv,type:article|review|preprint&sort=relevance_score:desc&per-page=25`
-  );
-  return (d.results ?? []).map((w: any): Found => {
-    // OpenAlex ships abstracts as an inverted index; rebuild the opening words only.
-    const words: string[] = [];
-    for (const [word, at] of Object.entries(w.abstract_inverted_index ?? {})) for (const i of at as number[]) if (i < 60) words[i] = word;
-    return {
-      id: `oa:${String(w.id).split("/").pop()}`, kind: "paper", source: clip(w.primary_location?.source?.display_name, 60) || "OpenAlex",
-      title: clip(String(w.title ?? "").replace(/<[^>]+>/g, ""), 220), url: https(w.doi) || https(w.id),
-      by: clip((w.authorships ?? []).slice(0, 3).map((a: any) => a.author?.display_name).filter(Boolean).join(", "), 120),
-      text: clip(words.filter(Boolean).join(" ").replace(/<[^>]+>/g, ""), 400), thumb: "", at: iso(w.publication_date), score: num(w.cited_by_count), seconds: 0,
-    };
-  });
-}
-
 async function code(q: string): Promise<Found[]> {
   const d = await getJson(`https://api.github.com/search/repositories?q=${encodeURIComponent(q)}&sort=stars&per_page=15`, { accept: "application/vnd.github+json" });
   return (d.items ?? []).map((r: any): Found => ({
     id: `gh:${r.id}`, kind: "code", source: "GitHub", title: clip(r.full_name, 120), url: https(r.html_url), by: clip(r.language, 40),
     text: clip(r.description, 300), thumb: "", at: iso(r.pushed_at), score: num(r.stargazers_count), seconds: 0,
-  }));
-}
-
-async function podcasts(q: string): Promise<Found[]> {
-  const d = await getJson(`https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=20&term=${encodeURIComponent(q)}`);
-  return (d.results ?? []).map((e: any): Found => ({
-    id: `pc:${e.trackId}`, kind: "podcast", source: "Podcast", title: clip(e.trackName, 200), url: https(e.trackViewUrl), by: clip(e.collectionName, 100),
-    text: clip(e.description, 400), thumb: https(e.artworkUrl600) || https(e.artworkUrl160), at: iso(e.releaseDate), score: 0, seconds: Math.round(num(e.trackTimeMillis) / 1000),
   }));
 }
 
@@ -175,16 +153,14 @@ discover.get("/", async (c) => {
   const src = SOURCES.filter((s) => want.has(s));
   if (!q && !channels.length) return c.json({ error: "q or yt required" }, 400);
 
-  const cacheKey = new Request(`https://cache.justtuned.com/discover/2?${new URLSearchParams({ q: q.toLowerCase(), yt: [...channels].sort().join(","), src: src.join(",") })}`);
+  const cacheKey = new Request(`https://cache.justtuned.com/discover/3?${new URLSearchParams({ q: q.toLowerCase(), yt: [...channels].sort().join(","), src: src.join(",") })}`);
   const cache = (caches as unknown as { default: Cache }).default;
   const hit = await cache.match(cacheKey);
   if (hit) return new Response(hit.body, hit);
 
   const run: Record<Source, () => Promise<Found[]>> = {
     youtube: () => youtube(q, channels, c.env.YOUTUBE_API_KEY),
-    papers: () => (q ? papers(q) : Promise.resolve([])),
     code: () => (q ? code(q) : Promise.resolve([])),
-    podcasts: () => (q ? podcasts(q) : Promise.resolve([])),
     discussions: () => (q ? discussions(q) : Promise.resolve([])),
   };
   const done = await Promise.allSettled(src.map((s) => run[s]()));
