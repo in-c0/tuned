@@ -13,6 +13,9 @@ export const DIALS = [
 const KIND = { video: "545", paper: "991", code: "571", podcast: "455", discussion: "454" };
 const STOP = new Set("the and for with that this from your you are was how why what when who will can its his her our not but all one new into about have has more most than then they them their just out over get got make made does did using use via between after before under best top part vol episode video official full here there every really is it of to in on at by we my me us or an as be do so if no up go vs pt ep he im ve re ll don".split(" "));
 
+/** Words titles are padded with. They match like any other, but nobody means them when they say More. */
+const NOISE = new Set("entire process edition fundamental new old good great better worst perfect real right wrong first last next year years day days week month time times today ever never always big small thing things way ways people look looking need know want start stop end tip tips guide tutorial review complete ultimate easy simple beginner beginners introduction explained lesson lessons live shorts trailer update news recap highlights challenge vlog qa feat ft part series season chapter hour hours minute minutes min sec 4k hd story actually finally happened happens inside without through something everything anything nothing everyone someone another every each many much some any other same different step steps show shows watch see show can cant won doesnt didnt isnt mistake mistakes secret secrets truth reason reasons question questions answer answers watch".split(" "));
+
 const flat = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
 /** Scripts written without plural s or, for two of them, without spaces. Their words match anywhere in a text. */
 const EAST = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u;
@@ -42,7 +45,7 @@ export const own = (feed) => new Set(words(`${feed.name} ${feed.query} ${feed.mo
 export function learn(feed, item, delta) {
   const mine = own(feed), profile = feed.profile;
   for (const t of terms(item)) {
-    if (mine.has(t)) continue;
+    if (mine.has(t) || NOISE.has(t)) continue;
     const v = clamp((profile.terms[t] || 0) + delta * 0.6, -3, 3);
     if (Math.abs(v) < 0.05) delete profile.terms[t]; else profile.terms[t] = +v.toFixed(2);
   }
@@ -63,13 +66,13 @@ function hash(s) {
 // What the words of one item add to what is known about its maker.
 const CUES = {
   credible: [/\b(stud(y|ies)|research|evidence|paper|professor|scientists?|clinical|data|references?|sources?:|doi\.org|peer.reviewed)\b/i, /\b(shocking|insane|secret|destroy(s|ed)?|you won.t believe|miracle|hack)\b|!!|[\u{1F525}\u{1F631}]/iu],
-  hard: [/\b(theor(y|em)|lecture|explained|analysis|deep.dive|why|proof|principles?|advanced|mechanism|history of|engineering|physics|masterclass)\b/i, /\b(easy|simple|quick|beginner|tips?|top \d+|\d+ (ways|things|minutes?)|vlog|haul|trailer|giveaway)\b/i],
+  hard: [/\b(theor(y|em)|lecture|explained|analysis|deep.dive|why|proof|principles?|advanced|mechanism|history of|engineering|physics|masterclass)\b/i, /\b(easy|easily|simple|quick|beginners?|basics|for kids|tips?|top \d+|\d+ (ways|things|minutes?)|vlog|haul|trailer|giveaway)\b/i],
   fun: [/\b(challenge|funny|vs\.?|epic|crazy|i (tried|built|made|spent)|world.s|adventure|story|reacts?|best of|worst)\b|!/i, /\b(lecture|lesson|webinar|tutorial|conference|course|chapter|q&a|update|podcast)\b/i],
 };
 /** credible, hard, fun as 0-1. */
 export function traits(item) {
   const t = /^\d{3}$/.test(item.t || "") ? item.t : KIND[item.kind] || KIND.discussion, s = `${item.title} ${item.text}`, out = {};
-  ["credible", "hard", "fun"].forEach((k, i) => { out[k] = clamp(+t[i] / 9 + (CUES[k][0].test(s) ? 0.13 : 0) - (CUES[k][1].test(s) ? 0.13 : 0), 0, 1); });
+  ["credible", "hard", "fun"].forEach((k, i) => { out[k] = clamp(+t[i] / 9 + (CUES[k][0].test(s) ? 0.2 : 0) - (CUES[k][1].test(s) ? 0.28 : 0), 0, 1); });
   return out;
 }
 const age = (item, now) => (item.at ? Math.max(0, (now - Date.parse(item.at)) / 864e5) : 400);
@@ -101,10 +104,10 @@ export function score(feed, item, now = Date.now(), stand = null) {
   const parts = [
     [hit * 1.4, hit > 0.6 ? `it is about ${feed.name}` : ""],
     [chosen ? 0.9 : 0, ""],
-    [Math.exp(-days / 30) * 0.7, days < 4 ? "it just came out" : ""],
+    [Math.exp(-days / 30) * 0.7, days < 4 && want("fresh") < 0.2 ? "it just came out" : ""],
     [item.top ? 0.35 - want("fresh") * 0.6 : 0, item.top && want("fresh") <= 0.4 ? `it is one of ${item.by}'s most watched` : ""],
     [pull("credible"), says("credible", "it leans on evidence", "it is somebody's own take")],
-    [pull("fresh"), says("fresh", "it is recent", "it has stood the test of time")],
+    [pull("fresh"), says("fresh", days < 4 ? "it just came out" : "it is recent", "it has stood the test of time")],
     [pull("hard"), says("hard", "it makes you think", "it is easy to follow")],
     [pull("fun"), says("fun", "it is fun to watch", "it gets to the point")],
     [hash(`${feed.id}|${item.id}|${day}`) * 2.2 * (d.odd / 100) ** 1.5, d.odd >= 50 ? "it is a wildcard for today" : ""],
@@ -115,7 +118,8 @@ export function score(feed, item, now = Date.now(), stand = null) {
     [item.sent ? 8 : 0, `you sent this here from ${item.sent}`],
   ];
   const why = parts.filter((x) => x[1] && (item.sent && x[0] === 8 || Math.abs(x[0]) > 0.12)).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])).slice(0, 2).map((x) => x[1]);
-  if (!why.length && chosen) why.push(`${item.by} is one of this feed's channels`);
+  // When the words do not say why it is here, the maker does.
+  if (chosen && hit < 0.3 && !item.sent) why.splice(0, why.length, `${item.by} is one of this feed's channels`, ...why.slice(0, 1));
   return { total: parts.reduce((s, x) => s + x[0], 0), why };
 }
 

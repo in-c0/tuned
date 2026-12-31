@@ -22,7 +22,11 @@ const paint = (f) => `--c:${f.color};--on:${on(f.color)}`;
 const ago = (t) => { if (!t) return ""; const d = (Date.now() - Date.parse(t)) / 864e5; return d < 1 ? "today" : d < 2 ? "yesterday" : d < 30 ? `${Math.floor(d)} days ago` : d < 365 ? `${Math.floor(d / 30)} mo ago` : `${Math.floor(d / 365)} yr ago`; };
 const compact = (n) => Intl.NumberFormat("en", { notation: "compact" }).format(n);
 const calm = matchMedia("(prefers-reduced-motion:reduce)");
-const morph = (fn) => (document.startViewTransition && !calm.matches ? document.startViewTransition(fn) : fn());
+const morph = (fn) => {
+  if (!document.startViewTransition || calm.matches) return fn();
+  // A transition cut short by the next one is not a failure; the screen itself changed either way.
+  const t = document.startViewTransition(fn); t.ready.catch(() => {}); t.finished.catch(() => {});
+};
 const byId = (id) => state.feeds.find((f) => f.id === id);
 /** Aggregate and nameless: which step was reached, once per browser, never which interest or item. */
 function reached(name) { try { const k = `tuned.step.${name}`; if (localStorage.getItem(k)) return; localStorage.setItem(k, "1"); } catch { return; } fetch(`/api/pulse/feeds_${name}`, { method: "POST", keepalive: true }).catch(() => {}); }
@@ -59,7 +63,9 @@ async function equip(f) {
 }
 async function gather(f) {
   await equip(f).catch(() => {});
-  const mine = f.src.filter((s) => DIRECT[s]), theirs = f.src.filter((s) => !DIRECT[s]), phrase = f.query.trim();
+  // Until somebody names a channel, reading is better than an empty page.
+  const bare = !f.channels.length && f.query.trim() ? ["papers", "discussions"].filter((s) => !f.src.includes(s)) : [], src = [...f.src, ...bare];
+  const mine = src.filter((s) => DIRECT[s]), theirs = src.filter((s) => !DIRECT[s]), phrase = f.query.trim();
   const q = new URLSearchParams({ q: phrase, yt: f.channels.map((c) => c.id).join(","), src: theirs.join(",") });
   const server = !theirs.length || (!phrase && !f.channels.length) ? Promise.resolve({ items: [], sources: [] })
     : fetch(`/api/discover?${q}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(() => ({ items: [], sources: theirs.map((name) => ({ name, ok: false, n: 0 })) }));
@@ -149,7 +155,7 @@ async function feedView(f, focus = true) {
   app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></div>
   <h2 tabindex="-1">${esc(f.name)}</h2><div class="kinds" role="group" aria-label="Show">${KINDS.filter(([k]) => k !== "seen" || !f.temp).map(([k, n]) => `<button class="round" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join("")}</div></section>
   <p class="status" role="status">${f.channels.length || !f.src.includes("youtube") ? "" : `Finding people who make videos about ${esc(f.name)}…`}</p>
-  <div class="list" id="list" aria-busy="true">${'<div class="skel"></div>'.repeat(6)}</div><div id="foot"></div></div>
+  <div id="ask"></div><div class="list" id="list" aria-busy="true">${'<div class="skel"></div>'.repeat(6)}</div><div id="foot"></div></div>
   ${f.temp ? "" : `<nav class="zap" aria-label="Switch interest">${state.feeds.map((x) => `<button data-open="${x.id}" style="${paint(x)}" aria-current="${x === f}">${esc(x.name)}</button>`).join("")}</nav>`}`;
   const z = app.querySelector(".zap [aria-current=true]"); if (z) z.parentElement.scrollLeft = z.offsetLeft - (z.parentElement.clientWidth - z.offsetWidth) / 2;
   if (focus) app.querySelector("h2").focus({ preventScroll: true });
@@ -162,7 +168,7 @@ async function feedView(f, focus = true) {
   }
   if (mine !== token) return;
   data = got; list().innerHTML = ""; list().removeAttribute("aria-busy");
-  app.querySelector(".status").innerHTML = asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}. Change them in Algorithm.` : "";
+  app.querySelector(".status").innerHTML = asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
   draw();
   const day = Math.floor(Date.now() / 864e5), front = [...list().children].slice(0, 10).map((a) => a.dataset.id);
   edit(f, () => {
@@ -178,7 +184,7 @@ const kinds = () => KINDS.find((k) => k[0] === kind)[2];
  *  looking at them, and the one that is playing never moves: a moved player starts over. */
 function draw(keep = 0) {
   const f = current, box = list(); if (!box || !data) return 0;
-  if (kind === "seen") { drawSeen(f, box); return 0; }
+  if (kind === "seen") { document.getElementById("ask").innerHTML = ""; drawSeen(f, box); return 0; }
   const live = [...box.children].filter((a) => a.dataset.id && !a.classList.contains("gone") && !a.classList.contains("fly"));
   const fixed = live.slice(0, keep), pin = playing && live.includes(playing) && !fixed.includes(playing) ? playing : null, at = pin ? live.indexOf(pin) : -1;
   const above = [...fixed, ...(pin ? [pin] : [])].map((a) => itemsNow.get(a.dataset.id)).filter(Boolean);
@@ -198,17 +204,21 @@ function draw(keep = 0) {
   for (const a of want) { while (cursor && !wanted.has(cursor)) cursor = cursor.nextElementSibling; if (a === cursor) cursor = cursor.nextElementSibling; else if (a === playing) { while (cursor && cursor !== a) { const x = cursor; cursor = cursor.nextElementSibling; box.append(x); } cursor = a.nextElementSibling; } else box.insertBefore(a, cursor); }
   const down = data.sources.filter((s) => !s.ok).map((s) => SRC.find((x) => x[0] === s.name)?.[1] || s.name), foot = [];
   if (all.length + above.length > want.length) foot.push(`<button class="line" data-more>Show more</button>`);
-  if (!want.length) foot.push(emptyMessage(f));
+  const nobody = !f.channels.length && f.src.includes("youtube") && !f.temp;
+  if (!want.length && !nobody) foot.push(emptyMessage(f));
+  document.getElementById("ask").innerHTML = nobody && kind !== "listen" && kind !== "read" ? askForChannel(f, want.length) : "";
   if (down.length) foot.push(`<p class="msg">${esc(down.join(" and "))} did not answer just now, so ${down.length > 1 ? "they are" : "it is"} missing from this list.</p>`);
   document.getElementById("foot").innerHTML = foot.join("");
   return want.slice(keep, keep + 8).filter((a, i) => { const was = before.indexOf(a.dataset.id); return was < 0 || was > keep + i; }).length;
 }
+const OFFERS = { read: ["papers", "discussions", "code"], listen: ["podcasts"], watch: ["youtube", "shorts"] };
 function emptyMessage(f) {
+  const offers = (OFFERS[kind] || []).filter((s) => !f.src.includes(s)).map((s) => `<button class="line" data-turn="${s}">Add ${SRC.find((x) => x[0] === s)[1]}</button>`).join("");
   const any = candidates(f, data.items).length;
-  if (any) return `<p class="msg"><b>Nothing to ${kind === "listen" ? "listen to" : kind} here.</b> ${any} other things are waiting under All.</p>`;
-  if (f.channels.length && data.items.length) return `<p class="msg"><b>You are all caught up.</b> New things arrive as they are published. Another source or channel in Algorithm brings more.</p>`;
-  return `<form class="msg need"><b>Name one channel you like about ${esc(f.name)}.</b><span>Nobody came up for it yet. One is enough to start.</span><div class="row"><input name="u" placeholder="@handle or a video link" aria-label="A YouTube channel" autocapitalize="off"><button class="big">Add</button></div><p class="err" role="alert"></p></form>`;
+  if (kind !== "all" && any) return `<div class="msg"><p><b>Nothing to ${kind === "listen" ? "listen to" : kind} here yet.</b>${offers ? ` ${esc(f.name)} does not look there.` : ""}</p>${offers ? `<div class="row">${offers}</div>` : ""}</div>`;
+  return `<p class="msg"><b>You are all caught up.</b> New things arrive as they are published. Another source or channel in Algorithm brings more.</p>`;
 }
+const askForChannel = (f, reading) => `<form class="msg need"><b>Name one channel you like about ${esc(f.name)}.</b><span>We found nobody who makes videos about it. One is enough to start${reading ? ", and here is something to read meanwhile" : ""}.</span><div class="row"><input name="u" placeholder="@handle or a video link" aria-label="A YouTube channel" autocapitalize="off"><button class="big">Add</button></div><p class="err" role="alert"></p></form>`;
 function meta(i) {
   const n = i.kind === "video" && i.score ? `${compact(i.score)} views` : i.kind === "paper" ? (i.score ? `cited ${compact(i.score)}×` : "") : i.kind === "code" ? `${compact(i.score)} stars` : i.kind === "discussion" && i.score ? `${compact(i.score)} points` : i.seconds ? `${Math.max(1, Math.round(i.seconds / 60))} min` : "";
   return [i.kind === "video" ? "" : i.source, i.by, n, ago(i.at)].filter(Boolean).map(esc).join(" · ");
@@ -391,8 +401,9 @@ document.addEventListener("click", (e) => {
   if ("algo" in s) return current.temp ? keepTemp() : algoDialog(current);
   if ("retry" in s) return feedView(current);
   if ("more" in s) { const n = list().children.length; shown += PAGE; draw(n); list().children[n]?.querySelector("button,a")?.focus({ preventScroll: true }); return; }
-  if (s.kind) { const was = kind; kind = s.kind; shown = PAGE; if (was === "seen" || kind === "seen") { list().innerHTML = ""; playing = null; } app.querySelectorAll("[data-kind]").forEach((x) => x.setAttribute("aria-pressed", x === b)); return void draw(); }
+  if (s.kind) { const was = kind; kind = s.kind; shown = PAGE; if (was === "seen" || kind === "seen") { list().innerHTML = ""; playing = null; } app.querySelectorAll("[data-kind]").forEach((x) => x.setAttribute("aria-pressed", x === b)); app.querySelector(".status").textContent = ""; return void draw(); }
   if ("surprise" in s) return surprise();
+  if (s.turn) { const f = current; edit(f, () => { if (!f.src.includes(s.turn)) f.src = [...f.src, s.turn]; }); return void feedView(f); }
   const a = b.closest(".item"); if (!a || !current) return;
   const item = itemsNow.get(a.dataset.id), f = current; if (!item) return;
   if (s.play) {

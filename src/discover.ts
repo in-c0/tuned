@@ -52,7 +52,7 @@ export function unxml(s: string): string {
     .replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e: string) => ENT[e])
     .trim();
 }
-const clip = (s: unknown, n: number) => (typeof s === "string" ? s.replace(/\s+/g, " ").trim().slice(0, n) : "");
+const clip = (s: unknown, n: number) => (typeof s === "string" ? s.replace(/\bhttps?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, n) : "");
 const num = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : Number(n) || 0);
 const iso = (s: unknown) => {
   const t = Date.parse(String(s ?? ""));
