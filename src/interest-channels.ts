@@ -13,7 +13,9 @@ import { lookup } from "./catalog";
 import { unxml } from "./discover";
 
 export type Channel = { id: string; name: string };
-export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy"; near?: string };
+export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy"; near?: string; looked?: Looked };
+/** How the last search went: named by the models, real on YouTube, about the interest. For whoever has to find out why a feed is thin. */
+export type Looked = { named: number; real: number; kept: number };
 type Env = { DB: D1Database; AI?: AiRunner; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } };
 /** We could not look. Different from having looked and found nobody, and never remembered as that. */
 class CouldNotLook extends Error {}
@@ -124,9 +126,9 @@ async function inspect(handle: string): Promise<Seen | null | "unsure"> {
 /** One line, whatever a channel put in its title. */
 const line = (s: string) => s.replace(/[\s\u2028\u2029]+/g, " ").trim();
 
-async function propose(q: string, env: Env): Promise<Channel[]> {
+async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]> {
   if (!env.AI) throw new CouldNotLook("no model");
-  const system = "You know YouTube well. Reply with only a JSON array of objects like {\"name\":\"Bonsai Empire\",\"handle\":\"BonsaiEmpire\"}: real YouTube channels, each with its exact @handle without the @. Leave out any you are unsure exists.";
+  const system = "You know YouTube well. Reply with only a JSON array of objects like {\"name\":\"Bonsai Empire\",\"handle\":\"BonsaiEmpire\"}: YouTube channels, each with its @handle without the @. Every one is checked afterwards, so include those you only half remember rather than stopping short.";
   const want = (who: string) => `Up to 16 channels that make regular long videos specifically about this interest: ${who}. Different creators. If the interest is written in a language other than English, prefer channels in that language.\nInterest: ${JSON.stringify(q)}`;
   // Two questions at once: one list alone tends to be the same few famous names, or none for a narrow interest.
   const lists = await Promise.allSettled(["the best known, best first", "specialists, practitioners, teachers, shops, museums, clubs and associations, large or small"].map((who) => ask(env.AI!, PROPOSER, system, want(who), 900, 22_000)));
@@ -138,9 +140,11 @@ async function propose(q: string, env: Env): Promise<Channel[]> {
     const of = (x: unknown) => (typeof x === "string" ? x.replace(/^.*@/, "").replace(/[\s'’&!.,:|()]+/g, "") : "");
     return [of(n?.handle), of(n?.name)];
   }).filter((h) => /^[\w\-·\p{L}]{3,40}$/u.test(h)).map((h) => h.toLowerCase()))].slice(0, 44);
+  looked_.named = names.length;
   const looked = await Promise.all(handles.map(inspect));
   const seen = looked.filter((c): c is Seen => !!c && c !== "unsure").filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);
   if (!seen.length) { if (looked.includes("unsure")) throw new CouldNotLook("YouTube did not answer"); return []; }
+  looked_.real = seen.length;
   const channels = seen.slice(0, 20);
   // Three digits a channel: how evidence-based, how demanding, how entertaining. They are what the dials act on.
   const verdicts = await ask(env.AI, MODEL,
@@ -155,6 +159,7 @@ async function propose(q: string, env: Env): Promise<Channel[]> {
     keep.push({ id: c.id, name: c.name });
     traits.push(env.DB.prepare("INSERT OR IGNORE INTO channel_traits (id, name, traits) VALUES (?, ?, ?)").bind(c.id, c.name, digit(v.credible) + digit(v.challenge) + digit(v.fun)));
   }
+  looked_.kept = keep.length;
   if (traits.length) await env.DB.batch(traits);
   return keep.slice(0, 9);
 }
@@ -162,9 +167,9 @@ async function propose(q: string, env: Env): Promise<Channel[]> {
 export async function channelsFor(q: string, env: Env, address = "", seen: (name: string) => void = () => {}): Promise<Answer> {
   const listed = lookup(q.toLowerCase());
   // The number goes up when answers are found in a better way, so that old ones are asked again.
-  const phrase = `3|${q.toLowerCase()}`;
+  const phrase = `4|${q.toLowerCase()}`;
   if (listed.exact && listed.channels.length >= ENOUGH) return { channels: listed.channels, by: "list" };
-  let found: Channel[] = [], unsure = false;
+  let found: Channel[] = [], unsure = false, looked: Looked | undefined;
   try {
     await ensure(env.DB);
     const row = await env.DB.prepare("SELECT channels, (julianday('now') - julianday(made_at)) * 24 AS hours FROM interest_channels WHERE phrase = ?").bind(phrase).first<{ channels: string; hours: number }>();
@@ -175,7 +180,7 @@ export async function channelsFor(q: string, env: Env, address = "", seen: (name
     else if (address && !(await underDailyLimit(env.DB, `look:${address}`, MAX_LOOKUPS_PER_ADDRESS))) { unsure = true; seen("interest_limited"); }
     else if (!(await mayAsk(env.DB))) { unsure = true; seen("interest_capped"); }
     else {
-      const now = await propose(q, env);
+      const now = await propose(q, env, (looked = { named: 0, real: 0, kept: 0 }));
       found = [...now, ...found.filter((c) => !now.some((n) => n.id === c.id))].slice(0, 9);
       await env.DB.prepare("INSERT OR REPLACE INTO interest_channels (phrase, channels) VALUES (?, ?)").bind(phrase, JSON.stringify(found)).run();
     }
@@ -185,5 +190,5 @@ export async function channelsFor(q: string, env: Env, address = "", seen: (name
   const channels = all.filter((c, i) => all.findIndex((x) => x.id === c.id) === i).slice(0, 9);
   if (!channels.length && !unsure) seen("interest_nobody");
   const by = found.length && !(unsure && found.length < ENOUGH) ? "model" : unsure ? "busy" : channels.length ? "list" : "none";
-  return { channels, by, ...(channels.length && !found.length && !listed.exact ? { near: listed.name } : {}) };
+  return { channels, by, ...(channels.length && !found.length && !listed.exact ? { near: listed.name } : {}), ...(looked ? { looked } : {}) };
 }
