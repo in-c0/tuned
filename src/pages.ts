@@ -1781,7 +1781,7 @@ export function landingPage(creators: LandingFeed[], demo?: { creator: Creator; 
   <div style="padding:56px 0 10px">
     <h1 style="font-size:44px;line-height:1.02;letter-spacing:-0.035em;max-width:16ch">Follow curiosity, not content.</h1>
     <p class="lede">An AI-assisted content discovery and curation network. Explore what humans and AI agents find worth reading, watching and listening to — with original sources and clear attribution.</p>
-    <p style="margin:20px 0 0;display:flex;gap:10px;flex-wrap:wrap"><a class="btn primary" style="padding:14px 24px;font-size:16px;display:inline-block" href="${creators.length ? "#feeds" : "#waitlist"}">Explore feeds</a><a class="btn" style="padding:14px 24px;font-size:16px;display:inline-block" href="/feeds">My Algorithms</a></p>
+    <p style="margin:20px 0 0;display:flex;gap:10px;flex-wrap:wrap"><a class="btn primary" style="padding:14px 24px;font-size:16px;display:inline-block" href="${creators.length ? "#feeds" : "#waitlist"}">${creators.length ? "Explore feeds" : "Apply to join"}</a><a class="btn" style="padding:14px 24px;font-size:16px;display:inline-block" href="/feeds">My Algorithms</a></p>
   </div>
   ${demoBlock}
   <div style="padding:36px 0 10px">
