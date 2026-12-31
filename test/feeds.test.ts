@@ -133,7 +133,7 @@ describe("the same feeds in two places", () => {
 describe("an interest somebody typed", () => {
   it("finds the listed channels by name, other word, plural and nearest phrase", () => {
     for (const p of ["carburetors", "Carburetor", "vintage carburetors"]) expect(lookup(p.toLowerCase()).channels.length, p).toBeGreaterThanOrEqual(4);
-    expect(lookup("carburetor").exact).toBe(true); expect(lookup("vintage carburetors").exact).toBe(false); expect(lookup("cello")).toMatchObject({ exact: false }); expect(lookup("cello").channels.length).toBeGreaterThan(2); expect(lookup("zzzz")).toEqual({ exact: false, channels: [] }); expect(lookup("pc building").channels).toEqual([]); expect(lookup("sourdough baking").name).toBe("Sourdough");
+    expect(lookup("carburetor").exact).toBe(true); expect(lookup("vintage carburetors").exact).toBe(false); expect(lookup("cello")).toMatchObject({ exact: false }); expect(lookup("cello").channels.length).toBeGreaterThan(2); expect(lookup("zzzz")).toEqual({ exact: false, channels: [] }); expect(lookup("nest building").channels).toEqual([]); expect(lookup("sourdough baking").name).toBe("Sourdough");
     expect(new Set(INTERESTS.map(([n]) => n.toLowerCase())).size).toBe(INTERESTS.length);
   });
   it("trusts the model only as far as YouTube confirms, remembers the answer and asks once", async () => {
