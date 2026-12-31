@@ -1,0 +1,12 @@
+{
+  "id": "tuned-network",
+  "principal": "Ji",
+  "intent": "/superengineer Build Tuned as an AI-assisted content discovery and curation network",
+  "actions": ["edit", "push", "merge", "deploy"],
+  "targets": ["in-c0/tuned:*"],
+  "forbidden": ["force-push", "delete-branch", "commit-secret", "purchase", "message-outside", "openai-api", "claude-api", "publish-ad"],
+  "ask_ji": ["publish-ad", "post", "email", "create-key", "change-homepage-purpose"],
+  "usd": 0,
+  "valid_until": "2027-01-15T00:00:00Z",
+  "evidence": "Ji's message in this session, 2027-01-01 10:11 Sydney, with the attached review; standing merge and deploy authorization in in-c0/tuned CLAUDE.md"
+}

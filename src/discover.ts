@@ -18,6 +18,7 @@ import { count, isBot } from "./metrics";
 import { traitsOf } from "./catalog";
 import { channelsFor, connection, rememberedTraits } from "./interest-channels";
 import type { AiRunner } from "./context";
+import { withFit } from "./fit";
 
 export type Found = {
   id: string;
@@ -36,6 +37,8 @@ export type Found = {
   t?: string;
   /** One of the maker's most watched, rather than one of the newest. */
   top?: 1;
+  /** About the interest (2), next door (1), something else (0), or the words do not say (3). Absent: not read. See fit.ts. */
+  fit?: 0 | 1 | 2 | 3;
 };
 
 type Env = { Bindings: { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };
@@ -178,30 +181,34 @@ discover.get("/", async (c) => {
   const src = SOURCES.filter((s) => want.has(s));
   if (!q && !channels.length) return c.json({ error: "q or yt required" }, 400);
 
-  const cacheKey = new Request(`https://cache.justtuned.com/discover/4?${new URLSearchParams({ q: q.toLowerCase(), yt: [...channels].sort().join(","), src: src.join(",") })}`);
+  const cacheKey = new Request(`https://cache.justtuned.com/discover/5?${new URLSearchParams({ q: q.toLowerCase(), yt: [...channels].sort().join(","), src: src.join(",") })}`);
   const cache = (caches as unknown as { default: Cache }).default;
+  type Gathered = { items: Found[]; sources: { name: string; ok: boolean; n: number }[] };
   const hit = await cache.match(cacheKey);
-  if (hit) return new Response(hit.body, hit);
-
-  const run: Record<Source, () => Promise<Found[]>> = {
-    youtube: () => youtube(channels, c.env.DB),
-    shorts: () => shorts(channels),
-    code: () => (q ? code(q) : Promise.resolve([])),
-    discussions: () => (q ? discussions(q) : Promise.resolve([])),
-  };
-  const done = await Promise.allSettled(src.map((s) => run[s]()));
-  const seen = new Set<string>();
-  const items = done
-    .flatMap((d) => (d.status === "fulfilled" ? d.value : []))
-    .filter((i) => i.title && i.url && !seen.has(i.id) && (seen.add(i.id), true));
-  const sources = src.map((name, i) => ({ name, ok: done[i].status === "fulfilled", n: done[i].status === "fulfilled" ? (done[i] as PromiseFulfilledResult<Found[]>).value.length : 0 }));
-  const allOk = sources.every((s) => s.ok);
-  // The owner sees a broken source in the daily counters, by name.
-  for (const s of sources) if (!s.ok) track(c, count(c.env.DB, `source_failed:${s.name}`));
-  const res = c.json({ items, sources });
-  // A partial answer is served but kept briefly, so one upstream hiccup is not pinned for half an hour.
-  res.headers.set("cache-control", `public, max-age=${allOk ? CACHE_SECONDS : 60}`);
-  if (items.length) track(c, cache.put(cacheKey, res.clone()));
+  let got: Gathered;
+  if (hit) got = await hit.json<Gathered>();
+  else {
+    const run: Record<Source, () => Promise<Found[]>> = {
+      youtube: () => youtube(channels, c.env.DB),
+      shorts: () => shorts(channels),
+      code: () => (q ? code(q) : Promise.resolve([])),
+      discussions: () => (q ? discussions(q) : Promise.resolve([])),
+    };
+    const done = await Promise.allSettled(src.map((s) => run[s]()));
+    const seen = new Set<string>();
+    const items = done
+      .flatMap((d) => (d.status === "fulfilled" ? d.value : []))
+      .filter((i) => i.title && i.url && !seen.has(i.id) && (seen.add(i.id), true));
+    got = { items, sources: src.map((name, i) => ({ name, ok: done[i].status === "fulfilled", n: done[i].status === "fulfilled" ? (done[i] as PromiseFulfilledResult<Found[]>).value.length : 0 })) };
+    // The owner sees a broken source in the daily counters, by name.
+    for (const s of got.sources) if (!s.ok) track(c, count(c.env.DB, `source_failed:${s.name}`));
+    // A partial answer is served but kept briefly, so one upstream hiccup is not pinned for half an hour.
+    if (items.length) track(c, cache.put(cacheKey, new Response(JSON.stringify(got), { headers: { "content-type": "application/json", "cache-control": `public, max-age=${got.sources.every((s) => s.ok) ? CACHE_SECONDS : 60}` } })));
+  }
+  // Read against the interest after the shared cache, so that what was still unread last time is there now.
+  const { items, judging } = await withFit(q, got.items, c.env, connection(c.req.header("cf-connecting-ip") ?? ""), 5000, (p) => track(c, p), (name) => track(c, count(c.env.DB, name)));
+  const res = c.json({ items, sources: got.sources, ...(judging ? { judging } : {}) });
+  res.headers.set("cache-control", judging ? "no-store" : `public, max-age=${got.sources.every((s) => s.ok) ? CACHE_SECONDS : 60}`);
   return res;
 });
 

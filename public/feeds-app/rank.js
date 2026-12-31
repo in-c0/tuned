@@ -117,6 +117,9 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   // A reason has to be true of the thing itself, not only by comparison with its neighbours.
   const is = st.is || st, says = (k, hi, lo) => (want(k) >= 0.2 && st[k] > 0.6 && (is[k] ?? 1) >= 0.7 ? hi : want(k) <= -0.2 && st[k] < 0.4 && (is[k] ?? 0) <= 0.45 ? lo : "");
   const parts = [
+    // Read on its own against the interest (src/fit.ts). A neighbour is for people who like surprises.
+    [item.fit === 1 ? -0.5 - 3 * (1 - d.odd / 100) : 0, ""],
+    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && hit <= 0.6 ? `it is about ${feed.name}` : ""],
     // Search results mention the words by definition, so for them it says little.
     [hit * (1.4 + 1.6 * (1 - d.odd / 100)) * (item.kind === "video" ? 1 : 0.45), hit > 0.6 ? `it is about ${feed.name}` : ""],
     [chosen ? 0.9 : 0, ""],
@@ -136,7 +139,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   ];
   const why = parts.filter((x) => x[1] && (item.sent && x[0] === 8 || Math.abs(x[0]) > 0.12)).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])).slice(0, 2).map((x) => x[1]);
   // When the words do not say why it is here, the maker does.
-  if (chosen && hit < 0.3 && !item.sent) why.splice(0, why.length, `${item.by} is one of this feed's channels`, ...why.slice(0, 1));
+  if (chosen && hit < 0.3 && item.fit !== 2 && !item.sent) why.splice(0, why.length, `${item.by} is one of this feed's channels`, ...why.slice(0, 1));
   if (!why.length && item.by) why.push(`it is the latest from ${item.by}`.replace("the latest from", item.kind === "video" ? "by" : "from"));
   return { total: parts.reduce((s, x) => s + x[0], 0), why };
 }
@@ -145,7 +148,8 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
 export function candidates(feed, items) {
   const less = banned(feed.less || ""), q = words(feed.query), ids = new Set(), titles = new Set();
   return [...(feed.sent || []), ...items].filter((i) => {
-    if (feed.profile.done[i.id] || ids.has(i.id)) return false;
+    // Whoever made it: something about another subject has no place here unless its owner sent it.
+    if (feed.profile.done[i.id] || ids.has(i.id) || (i.fit === 0 && !i.sent)) return false;
     ids.add(i.id);
     if (less.length) { const t = flat(`${i.title} ${i.by}`); if (less.some((w) => contains(t, w))) return false; }
     const same = `${i.by}|${flat(i.title)}`; if (titles.has(same)) return false; titles.add(same);

@@ -56,7 +56,7 @@ export async function rememberedTraits(db: D1Database, ids: string[]): Promise<[
 
 /** Counts what one address did today under a name made from it with a random word that exists only for that
  *  day, so the table never holds an address and yesterday's rows mean nothing. The cron deletes them. */
-export async function underDailyLimit(db: D1Database, what: string, max: number): Promise<boolean> {
+export async function underDailyLimit(db: D1Database, what: string, max: number, by = 1): Promise<boolean> {
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS daily_words (day TEXT PRIMARY KEY, word TEXT NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS daily_counts (day TEXT NOT NULL, who TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, who))"),
@@ -64,7 +64,7 @@ export async function underDailyLimit(db: D1Database, what: string, max: number)
   ]);
   const w = await db.prepare("SELECT word FROM daily_words WHERE day = date('now')").first<{ word: string }>();
   const who = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${w?.word}|${what}`)))].slice(0, 12).map((b) => b.toString(16).padStart(2, "0")).join("");
-  const r = await db.prepare("INSERT INTO daily_counts (day, who, n) VALUES (date('now'), ?, 1) ON CONFLICT(day, who) DO UPDATE SET n = n + 1 RETURNING n").bind(who).first<{ n: number }>();
+  const r = await db.prepare("INSERT INTO daily_counts (day, who, n) VALUES (date('now'), ?1, ?2) ON CONFLICT(day, who) DO UPDATE SET n = n + ?2 RETURNING n").bind(who, by).first<{ n: number }>();
   return (r?.n ?? 0) <= max;
 }
 export async function sweepDaily(db: D1Database): Promise<void> {
@@ -89,13 +89,17 @@ export function jsonArray(text: string): unknown[] | null {
   const parts = whole(text);
   return parts.length ? parts : null;
 }
-async function ask(ai: AiRunner, model: string, system: string, user: string, max_tokens: number, wait = 20_000): Promise<unknown[]> {
+async function answer(ai: AiRunner, model: string, system: string, user: string, max_tokens: number, wait: number): Promise<{ out: unknown; text: string }> {
   // Reasoning first and answering second would spend the whole allowance on the first.
   const quiet = model === MODEL ? {} : { ...(PROPOSERS.includes(model) ? { reasoning_effort: "none" } : {}), chat_template_kwargs: { thinking: false, enable_thinking: false } };
   const run = ai.run(model, { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens, temperature: 0.2, ...quiet });
   const out = await Promise.race([run, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
   if (out === null) throw new CouldNotLook("no answer in time");
-  const text = written(out), list = jsonArray(text);
+  return { out, text: written(out) };
+}
+export const tell = async (ai: AiRunner, model: string, system: string, user: string, max_tokens: number, wait = 20_000) => (await answer(ai, model, system, user, max_tokens, wait)).text;
+async function ask(ai: AiRunner, model: string, system: string, user: string, max_tokens: number, wait = 20_000): Promise<unknown[]> {
+  const { out, text } = await answer(ai, model, system, user, max_tokens, wait), list = jsonArray(text);
   if (!list) { const c = (out as { choices?: { finish_reason?: string }[] }).choices?.[0]; throw new CouldNotLook(`not a list: ${c ? `finish ${c.finish_reason}` : `keys ${Object.keys(out as object).join()}`}, ${text.length} characters`); }
   return list;
 }
@@ -151,7 +155,7 @@ async function within<T>(jobs: Promise<T>[], ms: number, first = false): Promise
   return [...done];
 }
 /** One line, whatever a channel put in its title. */
-const line = (s: string) => s.replace(/[\s\u2028\u2029]+/g, " ").trim();
+export const line = (s: string) => s.replace(/[\s\u2028\u2029]+/g, " ").trim();
 
 async function remembered(q: string, ai: AiRunner, looked_: Looked): Promise<Seen[]> {
   const system = "You know YouTube well. Reply with only a JSON array of objects like {\"name\":\"Bonsai Empire\",\"handle\":\"BonsaiEmpire\"}: YouTube channels, each with its @handle without the @. Every one is checked afterwards, so include those you only half remember rather than stopping short.";
