@@ -14,7 +14,7 @@ const KIND = { video: "545", paper: "991", code: "571", podcast: "455", discussi
 const STOP = new Set("the and for with that this from your you are was how why what when who will can its his her our not but all one new into about have has more most than then they them their just out over get got make made does did using use via between after before under best top part vol episode video official full here there every really is it of to in on at by we my me us or an as be do so if no up go vs pt ep he im ve re ll don".split(" "));
 
 /** Words titles are padded with. They match like any other, but nobody means them when they say More. */
-const NOISE = new Set("entire process edition fundamental new old good great better worst perfect real right wrong first last next year years day days week month time times today ever never always big small thing things way ways people look looking need know want start stop end tip tips guide tutorial review complete ultimate easy simple beginner beginners introduction explained lesson lessons live shorts trailer update news recap highlights challenge vlog qa feat ft part series season chapter hour hours minute minutes min sec 4k hd story actually finally happened happens inside without through something everything anything nothing everyone someone another every each many much some any other same different step steps show shows watch see show can cant won doesnt didnt isnt mistake mistakes secret secrets truth reason reasons question questions answer answers watch".split(" "));
+const NOISE = new Set("entire process edition fundamental new old good great better worst perfect real right wrong first last next year years day days week month time times today ever never always big small thing things way ways people look looking need know want start stop end tip tips guide tutorial review complete ultimate easy simple beginner beginners introduction explained lesson lessons live shorts trailer update news recap highlights challenge vlog qa feat ft part series season chapter hour hours minute minutes min sec 4k hd story actually finally happened happens inside without through something everything anything nothing everyone someone another every each many much some any other same different step steps show shows watch see show can cant won doesnt didnt isnt mistake mistakes secret secrets truth reason reasons question questions answer answers watch probably heard hear add added adding again almost already also always maybe instead still yet even around another together too quite pretty very lot lots bit kind sort try trying tried give gives got take takes taking come comes coming went done keep keeps put puts say says said tell told talk talking think thinks thought feel feels believe love loved hate amazing awesome crazy insane huge massive tiny little free buy buying bought cost cheap expensive".split(" "));
 
 const flat = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").normalize("NFC");
 /** Scripts written without plural s or, for two of them, without spaces. Their words match anywhere in a text. */
@@ -46,7 +46,7 @@ const near = (mine, joined, t) => mine.has(t) || joined.includes(t) && t.length 
 /** Teach ONE feed. The caller chooses which; nothing here can reach a second one. */
 export function learn(feed, item, delta, at = Date.now()) {
   const mine = own(feed), joined = [...mine].join("");
-  feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !near(mine, joined, t)), b: item.by || "" }];
+  feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !/^\d/.test(t) && !near(mine, joined, t)), b: item.by || "" }];
   Object.assign(feed.profile, taught(feed.lessons)); return feed.profile;
 }
 /** Take back what one item taught: the lesson itself, not an opposite one on top. */
@@ -150,7 +150,8 @@ export function candidates(feed, items) {
     // A search engine's idea of a match is loose; a chosen channel's video is on topic by choice.
     if (i.sent || i.kind === "video" || !q.length) return true;
     const title = reader(i.title), all = reader(`${i.title} ${i.text}`);
-    return q.filter(title).length * 2 >= q.length || q.every(all);
+    // Two words mean both: "fly tying" is not a no-fly zone.
+    return (q.length < 3 ? q.every(title) : q.filter(title).length * 2 >= q.length) || q.every(all);
   });
 }
 

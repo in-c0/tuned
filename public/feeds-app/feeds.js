@@ -32,12 +32,12 @@ const byId = (id) => state.feeds.find((f) => f.id === id);
 function reached(name) { try { const k = `tuned.step.${name}`; if (localStorage.getItem(k)) return; localStorage.setItem(k, "1"); } catch { return; } fetch(`/api/pulse/feeds_${name}`, { method: "POST", keepalive: true }).catch(() => {}); }
 
 let tt;
-function toast(message, undo) {
+function toast(message, undo, stay = undo ? 9000 : 2800) {
   const e = document.getElementById("toast"), host = document.querySelector("dialog[open]") || document.body;
   if (e.parentElement !== host) host.append(e);
   e.innerHTML = `<span>${esc(message)}</span>${undo ? `<button data-undo aria-keyshortcuts="u">Undo<kbd> U</kbd></button>` : ""}`;
   if (undo) e.querySelector("button").onclick = (ev) => { ev.stopPropagation(); e.classList.remove("on"); undo(); };
-  e.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => e.classList.remove("on"), undo ? 9000 : 2800);
+  e.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => e.classList.remove("on"), stay);
 }
 function warnIfBlocked() { if (store.storageBlocked()) toast("This browser blocks storage, so these feeds last until you close the tab."); }
 
@@ -174,7 +174,7 @@ async function feedView(f, focus = true) {
   }
   if (mine !== token) return;
   data = got; list().innerHTML = ""; list().removeAttribute("aria-busy");
-  app.querySelector(".status").innerHTML = nearly.has(f.id) && f.channels.length ? `We found nobody for exactly this, so it starts from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
+  app.querySelector(".status").innerHTML = nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
   draw();
   const day = Math.floor(Date.now() / 864e5), front = [...list().children].slice(0, 10).map((a) => a.dataset.id);
   edit(f, () => {
@@ -191,6 +191,8 @@ const kinds = () => KINDS.find((k) => k[0] === kind)[2];
 function draw(keep = 0) {
   const f = current, box = list(); if (!box || !data) return 0;
   const seen = document.getElementById("seen"); seen.hidden = kind !== "seen"; box.hidden = kind === "seen";
+  // Out of sight should not go on talking.
+  if (kind === "seen") playing?.querySelector("iframe")?.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', "https://www.youtube-nocookie.com");
   if (kind === "seen") { document.getElementById("ask").innerHTML = ""; drawSeen(f, seen); return 0; }
   const live = [...box.children].filter((a) => a.dataset.id && !a.classList.contains("gone") && !a.classList.contains("fly"));
   const fixed = live.slice(0, keep), pin = playing && live.includes(playing) && !fixed.includes(playing) ? playing : null, at = pin ? live.indexOf(pin) : -1;
@@ -212,7 +214,8 @@ function draw(keep = 0) {
   const down = data.sources.filter((s) => !s.ok).map((s) => SRC.find((x) => x[0] === s.name)?.[1] || s.name), foot = [];
   if (all.length + above.length > want.length) foot.push(`<button class="line" data-more>Show more</button>`);
   const nobody = !f.channels.length && f.src.includes("youtube") && !f.temp;
-  if (!want.length && !nobody) foot.push(emptyMessage(f));
+  const empty = !want.some((a) => a !== pin);
+  if (empty && !nobody) foot.push(down.length && !data.items.length ? `<p class="msg"><b>Nothing came back just now.</b> Your feed is safe. <button class="line" data-again>Try again</button></p>` : emptyMessage(f));
   document.getElementById("ask").innerHTML = nobody && kind !== "listen" && kind !== "read" ? askForChannel(f, want.length) : "";
   if (down.length) foot.push(`<p class="msg">${esc(down.join(" and "))} did not answer just now, so ${down.length > 1 ? "they are" : "it is"} missing from this list.</p>`);
   document.getElementById("foot").innerHTML = foot.join("");
@@ -319,7 +322,7 @@ function newDialog() {
 
 async function addChannel(f, u) {
   if (f.channels.length >= 12) throw new Error("Twelve channels per feed for now. Remove one first.");
-  const r = await fetch(`/api/discover/channel?u=${encodeURIComponent(u)}`), j = await r.json().catch(() => ({}));
+  const r = await fetch(`/api/discover/channel?u=${encodeURIComponent(u)}`).catch(() => { throw new Error("Tuned could not be reached. Check the connection and try again."); }), j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(j.error || "That did not work.");
   if (!f.channels.some((c) => c.id === j.id)) f.channels.push(j);
   if (!f.src.includes("youtube")) f.src.push("youtube");
@@ -353,7 +356,7 @@ function algoDialog(f) {
     // Only new sources need fetching. Anything else rearranges what is here, around a video that is playing.
     if (["query", "src", "channels"].some((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]))) return void feedView(f);
     app.querySelector("h2").textContent = f.name; document.title = `${f.name} — Tuned`; const z = app.querySelector(".zap [aria-current=true]"); if (z) z.textContent = f.name;
-    draw(); if (!playing) app.querySelector("h2").scrollIntoView({ block: "center" });
+    draw(); (playing || app.querySelector("h2")).scrollIntoView({ block: playing ? "nearest" : "center" });
   };
   let dead = false;
   d.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return;
@@ -402,8 +405,8 @@ function keepDialog() {
 async function restoreDialog(secret) {
   if (store.keepLink().endsWith(`#k=${secret}`)) return toast("These are the feeds behind that link.");
   if (!/^[\w-]{22}$/.test(secret)) return toast("Part of that link is missing. Copy all of it and try again.");
-  let found; try { found = await store.peek(secret); } catch (e) { if (e instanceof store.Deleted) return toast("Its owner deleted what was behind that link."); return toast("Could not open that link just now. Try again in a minute."); }
-  if (!found) return toast("That link no longer holds any feeds.");
+  let found; try { found = await store.peek(secret); } catch (e) { if (e instanceof store.Deleted) return toast("Its owner deleted what was behind that link.", null, 9000); return toast("Could not open that link just now. Try again in a minute."); }
+  if (!found) return toast("That link no longer holds any feeds.", null, 9000);
   const n = found.state.feeds, mine = state.feeds.length;
   const d = dialog(mine ? "Add the feeds behind this link?" : "Open your feeds here?", `<p class="lead">${esc(n.slice(0, 6).map((f) => f.name).join(", ") || "No feeds yet")}${n.length > 6 ? ` and ${n.length - 6} more` : ""}.${mine ? ` They join the ${mine} already in this browser, and from then on both places stay in step.` : ""}</p><p class="lead">Only go on if you made this link yourself. Whoever has it can see and change these feeds.</p><button class="big" data-restore autofocus>${mine ? "Join them" : "Open my feeds"}</button>`);
   d.querySelector("[data-restore]").onclick = () => { store.adopt(secret, found); d.close(); wall(); toast(`${state.feeds.length} feeds are here`); };
@@ -418,6 +421,7 @@ document.addEventListener("click", (e) => {
   if ("keep" in s) return keepDialog();
   if ("algo" in s) return current.temp ? keepTemp() : algoDialog(current);
   if ("retry" in s) return feedView(current);
+  if ("again" in s) { cache.delete(current.id); return void feedView(current); }
   if ("more" in s) { if (kind === "seen") { shown += PAGE; return void draw(); } const n = list().children.length; shown += PAGE; draw(n); list().children[n]?.querySelector("button,a")?.focus({ preventScroll: true }); return; }
   if (s.kind) { kind = s.kind; shown = PAGE; app.querySelectorAll("[data-kind]").forEach((x) => x.setAttribute("aria-pressed", x === b)); app.querySelector(".status").textContent = ""; return void draw(); }
   if ("surprise" in s) return surprise();
@@ -428,7 +432,7 @@ document.addEventListener("click", (e) => {
     const wasPlaying = playing; playing = a;
     if (wasPlaying && wasPlaying !== a) { const x = itemsNow.get(wasPlaying.dataset.id), t = document.createElement("template"); t.innerHTML = face(x); wasPlaying.querySelector(".shot")?.replaceWith(t.content.firstElementChild); }
     edit(f, () => { f.profile.done[item.id] = Date.now(); note(f, item, "Played"); }); reached("played"); if (f.typed) reached("typed_played");
-    b.outerHTML = `<div class="shot"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(s.play)}?autoplay=1&rel=0&playsinline=1" title="${esc(item.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
+    b.outerHTML = `<div class="shot"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(s.play)}?autoplay=1&rel=0&playsinline=1&enablejsapi=1" title="${esc(item.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
     a.querySelector("iframe").focus({ preventScroll: true }); tellOnce(a); return;
   }
   if ("out" in s) { edit(f, () => { f.profile.done[item.id] = Date.now(); note(f, item, "Opened"); }); reached("played"); return; }
@@ -481,6 +485,7 @@ addEventListener("hashchange", route); addEventListener("popstate", () => { if (
  *  its cards and simply knows more; the wall, where nothing is half done, is drawn again. */
 function refreshed() { if (current && !current.temp && !state.feeds.includes(current)) return gone(); if (!current && !document.querySelector("dialog[open]") && !picks.length) wall(); }
 addEventListener("storage", (e) => { if (e.key === store.KEY) { store.pull(); refreshed(); } });
+store.whenDeleted(() => { toast("The online copy was deleted. Your feeds stay in this browser.", null, 9000); if (!current && !document.querySelector("dialog[open]")) wall(); });
 const meet = () => store.sync().then((changed) => changed && refreshed()).catch(() => {});
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { meet(); countReturn(); } else if (store.isKept()) store.push().catch(() => {}); });
 
