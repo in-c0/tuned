@@ -147,7 +147,7 @@ describe("an interest somebody typed", () => {
       return new Response("no", { status: 404 });
     });
     let calls = 0;
-    const AI = { run: async () => (++calls === 1 ? { response: 'Sure: ["@goodones","offtopic","invented1"]' } : { response: [{ n: 0, about: true, credible: 7, challenge: 4, fun: 12 }, { n: 1, about: false }] }) };
+    const AI = { run: async () => (++calls === 1 ? { choices: [{ message: { content: 'Sure: [{"name":"Good Ones","handle":"@wrong-handle"},{"name":"Off","handle":"offtopic"},{"name":"Invented 1"}]' } }] } : { response: [{ n: 0, about: true, credible: 7, challenge: 4, fun: 12 }, { n: 1, about: false }] }) };
     const e = { DB: env.DB as D1Database, AI };
     expect(await channelsFor("Kokedama", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model" });
     expect(await channelsFor("kokedama", e)).toMatchObject({ by: "model" }); expect(calls).toBe(2);
