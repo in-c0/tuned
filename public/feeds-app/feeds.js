@@ -1,6 +1,6 @@
 // Tuned feeds. Everything personal lives in this browser (store.js), and a feed changes only when its
 // owner tells it something: watching teaches nothing, so one tempting video cannot bend a feed.
-import { DIALS, blank, learn, unlearn, forget as forgetWord, rank, candidates, portable } from "./rank.js";
+import { DIALS, blank, learn, unlearn, knew, forget as forgetWord, rank, candidates, portable } from "./rank.js";
 import * as store from "./store.js";
 import { STARTERS } from "./starters.js";
 import { TOPICS } from "./topics.js";
@@ -336,7 +336,7 @@ function tellOnce(a) { if (told || store.isKept() || current.temp) return; told 
 const note = (f, item, did) => { f.log = [{ item: { ...item, text: "" }, did, at: Date.now() }, ...f.log.filter((l) => l.item.id !== item.id)].slice(0, 300); };
 /** Put something back as if it had not been touched: the lesson is withdrawn, not answered with its opposite. */
 const release = (f, id, t = Date.now()) => { delete f.profile.done[id]; f.profile.back[id] = t; };
-const putBack = (f, item, delta) => { if (delta) unlearn(f, item, delta); release(f, item.id); f.log = f.log.filter((l) => l.item.id !== item.id); };
+const putBack = (f, item, delta) => { if (delta) unlearn(f, item, delta); unlearn(f, item, 0); release(f, item.id); f.log = f.log.filter((l) => l.item.id !== item.id); };
 const cardOf = (id) => [...list().children].find((a) => a.dataset.id === id);
 const place = (a) => [...list().children].filter((x) => !x.matches(".gone,.fly")).indexOf(a);
 /** Take a card away, close the gap from there down, and leave the keyboard on the next one. */
@@ -358,10 +358,11 @@ function restoreCard(f, item, at) {
 }
 function putAside(a, item, did, delta) {
   const f = current;
-  if (!edit(f, () => { if (delta) learn(f, item, delta); f.profile.done[item.id] = Date.now(); note(f, item, did); })) return gone();
+  let basic = false;
+  if (!edit(f, () => { if (delta) learn(f, item, delta); else basic = knew(f, item); f.profile.done[item.id] = Date.now(); note(f, item, did); })) return gone();
   const at = takeAway(a, "gone");
-  if (delta) reached("steered");
-  toast(delta ? `${f.name} shows less like it` : "Put under Seen", () => { edit(f, () => putBack(f, item, delta)); restoreCard(f, item, at); });
+  if (delta || basic) reached("steered");
+  toast(delta ? `${f.name} shows less like it` : basic ? "Noted. Fewer beginner pieces here" : "Put under Seen", () => { edit(f, () => putBack(f, item, delta)); restoreCard(f, item, at); });
 }
 const gone = () => { toast("That feed was deleted in another tab."); location.hash = ""; };
 
@@ -412,7 +413,7 @@ function algoDialog(f) {
   // A draft: another tab may change the feed while this is open, and closing applies only what was changed here.
   const pick = (x) => ({ name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
   const chips = (o, of) => Object.entries(o).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 40).map(([t, w]) => `<button class="chip ${w < 0 ? "minus" : ""}" data-forget="${of}" data-key="${esc(t)}" aria-label="Forget ${esc(t)}, which you want ${w < 0 ? "less" : "more"} of">${w < 0 ? "−" : "+"} ${esc(t)}</button>`).join("");
-  const learned = chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
+  const n = f.profile.basics, learned = (n ? `<button class="chip" data-forget="basics" data-key="basics" aria-label="Forget that you know the basics here">You know the basics${n < 3 ? `, ${n} of 3 sure` : ""}</button>` : "") + chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
   const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it. Watching changes nothing here. You do.</p>
   ${DIALS.map(([k, n, lo, hi]) => `<label class="dial"><span>${n}</span><output>${f.dials[k]}%</output><input type="range" min="0" max="100" step="5" data-dial="${k}" value="${f.dials[k]}" style="--p:${f.dials[k]}%"><small>${esc(lo)}</small><small>${esc(hi)}</small></label>`).join("")}
   <div class="sec"><h4>YouTube channels</h4><div class="chips" id="chs"></div><form class="row" style="margin-top:10px"><input name="u" placeholder="Channel name or link" aria-label="Add a YouTube channel" autocapitalize="off"><button class="line">Add</button></form><p class="err" role="alert"></p></div>
@@ -422,7 +423,7 @@ function algoDialog(f) {
   <label class="field">More of these words<input data-f="more" maxlength="200" value="${esc(f.more)}" placeholder="beginner, interview"></label>
   <label class="field">Search phrase<input data-f="query" maxlength="80" value="${esc(f.query)}"></label>
   <label class="field">Name<input data-f="name" maxlength="60" value="${esc(f.name)}"></label></div>
-  <div class="sec"><h4>What you taught it</h4>${learned ? `<p class="lead">Tap one to make this feed forget it.</p><div class="chips">${learned}</div>` : `<p class="lead">Nothing yet. More, Not here and Send to teach it.</p>`}</div>
+  <div class="sec"><h4>What you taught it</h4>${learned ? `<p class="lead">Tap one to make this feed forget it.</p><div class="chips">${learned}</div>` : `<p class="lead">Nothing yet. More, Not here and Send to teach it. So does Known, on a beginner piece.</p>`}</div>
   <div class="sec"><h4>Share how it chooses</h4><p class="lead">A link gives somebody their own copy of these dials, words, sources and channels. What you watched and taught it stays with you.</p><div class="row"><button class="line" data-a="share">Copy algorithm link</button><button class="line" data-a="dup">Duplicate</button><button class="line bad" data-a="del">Delete feed</button></div></div>`, paint(f));
   const chs = () => { d.querySelector("#chs").innerHTML = now.channels.map((c) => `<button class="chip" data-ch="${c.id}" aria-label="Remove ${esc(c.name)}">${esc(c.name)} <span aria-hidden="true">×</span></button>`).join("") || `<span class="lead">None. Without one this feed has no videos.</span>`; };
   const ppl = () => { d.querySelector("#ppl").innerHTML = now.people.map((p) => `<button class="chip" data-unfollow="${esc(p.ref)}" aria-label="Stop following ${esc(p.name)} here">${esc(p.name)} <span aria-hidden="true">×</span></button>`).join(""); };
