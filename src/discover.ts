@@ -231,9 +231,10 @@ discover.get("/channel", async (c) => {
   const raw = (c.req.query("u") ?? "").trim().slice(0, 200);
   let page = "";
   const id = raw.match(/(UC[\w-]{22})/)?.[1];
-  const handle = raw.match(/@([\w.-]{3,30})/)?.[1];
+  // "@Herons Bonsai" and "Herons Bonsai" both mean the channel whose handle is written in one word.
+  const handle = /[/]/.test(raw) ? raw.match(/@([\w.\-·\p{L}]{3,30})/u)?.[1] : raw.replace(/^@/, "").replace(/[\s'’&]+/g, "").match(/^[\w.\-·\p{L}]{3,30}$/u)?.[0];
   const video = raw.match(/(?:v=|youtu\.be\/|shorts\/)([\w-]{11})/)?.[1];
-  if (!id && handle) page = `https://www.youtube.com/@${handle}`;
+  if (!id && handle) page = `https://www.youtube.com/@${encodeURIComponent(handle)}`;
   else if (!id && video) page = `https://www.youtube.com/watch?v=${video}`;
   if (!id && !page) return c.json({ error: "Paste a YouTube @handle, channel link or video link." }, 400);
   try {
@@ -245,7 +246,7 @@ discover.get("/channel", async (c) => {
         ?? html.match(/<meta itemprop="(?:channelId|identifier)" content="(UC[\w-]{22})"/)?.[1]
         ?? html.match(/"(?:externalId|channelId)":"(UC[\w-]{22})"/)?.[1];
     }
-    if (!channel) return c.json({ error: "YouTube did not return a channel for that. Try the channel link instead." }, 404);
+    if (!channel) return c.json({ error: "YouTube has no channel at that exact handle. Open the channel and paste its link." }, 404);
     const f = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${channel}`, { headers: UA, signal: AbortSignal.timeout(8000) });
     if (!f.ok) return c.json({ error: "That channel has no public feed." }, 404);
     return c.json({ id: channel, name: parseChannel(await f.text()).name });

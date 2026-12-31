@@ -22,6 +22,7 @@ const EAST = /[\p{Script=Hangul}\p{Script=Han}\p{Script=Hiragana}\p{Script=Katak
 const stem = (w) => {
   if (EAST.test(w) || w.length < 4) return w;
   if (/(ss|us|is|ics)$/.test(w)) return w;
+  if (/[^aeiou]ies$/.test(w) && w.length > 5) return `${w.slice(0, -3)}y`;
   if (/(ch|sh|x|z|ss)es$/.test(w)) return w.slice(0, -2);
   return w.endsWith("s") ? w.slice(0, -1) : w;
 };

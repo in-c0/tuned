@@ -63,8 +63,8 @@ async function equip(f) {
 }
 async function gather(f) {
   await equip(f).catch(() => {});
-  // Until somebody names a channel, reading is better than an empty page.
-  const bare = !f.channels.length && f.query.trim() ? ["papers", "discussions"].filter((s) => !f.src.includes(s)) : [], src = [...f.src, ...bare];
+  // While hardly anybody makes videos for it, reading is better than an empty page.
+  const bare = f.channels.length < 2 && f.asked && f.query.trim() ? ["papers", "discussions"].filter((s) => !f.src.includes(s)) : [], src = [...f.src, ...bare];
   const mine = src.filter((s) => DIRECT[s]), theirs = src.filter((s) => !DIRECT[s]), phrase = f.query.trim();
   const q = new URLSearchParams({ q: phrase, yt: f.channels.map((c) => c.id).join(","), src: theirs.join(",") });
   const server = !theirs.length || (!phrase && !f.channels.length) ? Promise.resolve({ items: [], sources: [] })
@@ -218,7 +218,7 @@ function emptyMessage(f) {
   if (kind !== "all" && any) return `<div class="msg"><p><b>Nothing to ${kind === "listen" ? "listen to" : kind} here yet.</b>${offers ? ` ${esc(f.name)} does not look there.` : ""}</p>${offers ? `<div class="row">${offers}</div>` : ""}</div>`;
   return `<p class="msg"><b>You are all caught up.</b> New things arrive as they are published. Another source or channel in Algorithm brings more.</p>`;
 }
-const askForChannel = (f, reading) => `<form class="msg need"><b>Name one channel you like about ${esc(f.name)}.</b><span>We found nobody who makes videos about it. One is enough to start${reading ? ", and here is something to read meanwhile" : ""}.</span><div class="row"><input name="u" placeholder="@handle or a video link" aria-label="A YouTube channel" autocapitalize="off"><button class="big">Add</button></div><p class="err" role="alert"></p></form>`;
+const askForChannel = (f, reading) => `<form class="msg need"><b>Name one channel you like about ${esc(f.name)}.</b><span>We found nobody who makes videos about it. One is enough to start${reading ? ", and here is something to read meanwhile" : ""}.</span><div class="row"><input name="u" placeholder="Channel name or link" aria-label="A YouTube channel" autocapitalize="off"><button class="big">Add</button></div><p class="err" role="alert"></p></form>`;
 function meta(i) {
   const n = i.kind === "video" && i.score ? `${compact(i.score)} views` : i.kind === "paper" ? (i.score ? `cited ${compact(i.score)}×` : "") : i.kind === "code" ? `${compact(i.score)} stars` : i.kind === "discussion" && i.score ? `${compact(i.score)} points` : i.seconds ? `${Math.max(1, Math.round(i.seconds / 60))} min` : "";
   return [i.kind === "video" ? "" : i.source, i.by, n, ago(i.at)].filter(Boolean).map(esc).join(" · ");
@@ -311,6 +311,7 @@ async function addChannel(f, u) {
   if (!r.ok) throw new Error(j.error || "That did not work.");
   if (!f.channels.some((c) => c.id === j.id)) f.channels.push(j);
   if (!f.src.includes("youtube")) f.src.push("youtube");
+  return j.name;
 }
 function algoDialog(f) {
   // A draft: another tab may change the feed while this is open, and closing applies only what was changed here.
@@ -319,7 +320,7 @@ function algoDialog(f) {
   const learned = chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
   const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it. Watching changes nothing here. You do.</p>
   ${DIALS.map(([k, n, lo, hi]) => `<label class="dial"><span>${n}</span><output>${f.dials[k]}%</output><input type="range" min="0" max="100" step="5" data-dial="${k}" value="${f.dials[k]}" style="--p:${f.dials[k]}%"><small>${esc(lo)}</small><small>${esc(hi)}</small></label>`).join("")}
-  <div class="sec"><h4>YouTube channels</h4><div class="chips" id="chs"></div><form class="row" style="margin-top:10px"><input name="u" placeholder="@handle or a video link" aria-label="Add a YouTube channel" autocapitalize="off"><button class="line">Add</button></form><p class="err" role="alert"></p></div>
+  <div class="sec"><h4>YouTube channels</h4><div class="chips" id="chs"></div><form class="row" style="margin-top:10px"><input name="u" placeholder="Channel name or link" aria-label="Add a YouTube channel" autocapitalize="off"><button class="line">Add</button></form><p class="err" role="alert"></p></div>
   <div class="sec"><h4>Sources</h4><div class="chips">${SRC.map(([k, n]) => `<button class="chip" data-src="${k}" aria-pressed="${f.src.includes(k)}">${n}</button>`).join("")}</div></div>
   <div class="sec"><label class="field">Never show these words<input data-f="less" maxlength="200" value="${esc(f.less)}" placeholder="reaction, drama"></label>
   <label class="field">More of these words<input data-f="more" maxlength="200" value="${esc(f.more)}" placeholder="beginner, interview"></label>
@@ -349,7 +350,7 @@ function algoDialog(f) {
     if (a === "del") { if (b.dataset.sure) { dead = true; store.remove(f.id); d.close(); location.hash = ""; toast(`${f.name} is deleted`); } else { b.dataset.sure = 1; b.textContent = "Delete it and what you taught it?"; } }
   });
   d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const u = e.target.u.value.trim(), er = d.querySelector(".err"); if (!u) return; er.textContent = "Looking…";
-    try { await addChannel(now, u); er.textContent = ""; e.target.reset(); chs(); d.querySelector("[data-src=youtube]").setAttribute("aria-pressed", "true"); } catch (x) { er.textContent = x.message; } };
+    try { er.textContent = `Added ${await addChannel(now, u)}`; e.target.reset(); chs(); d.querySelector("[data-src=youtube]").setAttribute("aria-pressed", "true"); } catch (x) { er.textContent = x.message; } };
   d.addEventListener("close", () => { if (!dead) apply(); });
 }
 async function copy(text, b) { const was = b.textContent; try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { prompt("Copy this link", text); } setTimeout(() => { b.textContent = was; }, 2200); }
@@ -436,7 +437,7 @@ document.addEventListener("submit", async (e) => {
   if (!e.target.matches(".need")) return; e.preventDefault();
   const f = current, u = e.target.u.value.trim(), er = e.target.querySelector(".err"); if (!u) return; er.textContent = "Looking…";
   const draft = { channels: [...f.channels], src: [...f.src] };
-  try { await addChannel(draft, u); edit(f, () => { f.channels = draft.channels; f.src = draft.src; }); feedView(f); } catch (x) { er.textContent = x.message; }
+  try { const name = await addChannel(draft, u); toast(`Added ${name}`); edit(f, () => { f.channels = draft.channels; f.src = draft.src; }); feedView(f); } catch (x) { er.textContent = x.message; }
 });
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input,textarea") || document.querySelector("dialog[open]") || !current || current.temp || !/^#f=/.test(location.hash)) return;
