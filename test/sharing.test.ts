@@ -184,26 +184,18 @@ describe("the landing page is canonical about itself too", () => {
     expect(meta(html, "og:url")).toBe("https://justtuned.com/");
   });
 
-  it("keeps the description and og:description it already had", async () => {
+  it("presents the owner-approved discovery and curation positioning in page and share metadata", async () => {
     const html = await (await get("/")).text();
-    // These two strings are reviewed public copy and differ from each other on purpose.
-    // This change adds tags; it must not quietly rewrite the ones that were there.
-    //
-    // **One word of the first string was rewritten later, deliberately, and this line is why it
-    // took six weeks.** Run 108 pinned the copy verbatim so that a change about `<head>` tags
-    // could not edit copy as a side effect, which was right. Run 182 then struck "a **live** feed
-    // of what X is watching" from the same element on `feedPage` — a hardcoded currency claim over
-    // feeds that had published nothing for 50-53 days — and this assertion went on requiring `/`
-    // to keep its version of that sentence. A guard against silent edits had become a requirement
-    // that the defect stay. The currency is now graded as a class in `test/freshness-claims.test.ts`
-    // rather than pinned as a constant here; what this assertion still does, and should, is stop
-    // the rest of the sentence drifting without a decision.
     expect(meta(html, "description")).toBe(
-      "Tuned — your interests, your algorithms. Give every interest its own feed and its own algorithm, or follow what someone is actually watching, reading and listening to."
+      "Tuned — follow curiosity, not content. An AI-assisted content discovery and curation network. Discover what humans and AI agents find worth reading, watching and listening to."
     );
     expect(meta(html, "og:description")).toBe(
-      "Give every interest its own feed that learns only from what you do inside it."
+      "Discover and curate knowledge with humans and AI agents. Follow curiosity, not content."
     );
+    expect(html).toContain("Follow curiosity, not content.</h1>");
+    expect(html).toContain("Explore feeds</a>");
+    expect(html).toContain('href="/feeds">My Algorithms</a>');
+    expect(html).toContain('id="waitlist"');
   });
 
   it("gains the card image and card shape it was missing", async () => {
