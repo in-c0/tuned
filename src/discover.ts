@@ -132,7 +132,7 @@ async function settle(jobs: Promise<Found[]>[]): Promise<Found[]> {
   return ok.flatMap((d) => d.value);
 }
 
-async function youtube(q: string, channels: string[], db: D1Database, key?: string): Promise<Found[]> {
+async function youtube(channels: string[], db: D1Database): Promise<Found[]> {
   const traits = new Map<string, string>();
   for (const id of channels) { const t = traitsOf(id); if (t) traits.set(id, t); }
   const unknown = channels.filter((id) => !traits.has(id));
@@ -141,21 +141,6 @@ async function youtube(q: string, channels: string[], db: D1Database, key?: stri
     const t = traits.get(id);
     return (await lane(id, w)).map((i) => (t ? { ...i, t } : i));
   }));
-  // With a Data API key an interest also discovers videos from channels nobody added. Without one
-  // this lane is exactly the channels the interest lists, and the page says so.
-  if (key && q) {
-    jobs.push(
-      getJson(
-        `https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=25&safeSearch=moderate&q=${encodeURIComponent(q)}&key=${encodeURIComponent(key)}`
-      ).then((d) =>
-        (d.items ?? []).filter((i: any) => /^[\w-]{11}$/.test(i.id?.videoId ?? "")).map((i: any): Found => ({
-          id: `yt:${i.id.videoId}`, kind: "video", source: "YouTube", title: clip(unxml(i.snippet?.title ?? ""), 200),
-          url: `https://www.youtube.com/watch?v=${i.id.videoId}`, by: clip(i.snippet?.channelTitle, 80), text: clip(i.snippet?.description, 400),
-          thumb: `https://i.ytimg.com/vi/${i.id.videoId}/hqdefault.jpg`, at: iso(i.snippet?.publishedAt), score: 0, seconds: 0,
-        }))
-      )
-    );
-  }
   // The newest and the most watched overlap; the first of the two stands.
   return (await settle(jobs)).filter((i, n, all) => all.findIndex((x) => x.id === i.id) === n);
 }
@@ -199,7 +184,7 @@ discover.get("/", async (c) => {
   if (hit) return new Response(hit.body, hit);
 
   const run: Record<Source, () => Promise<Found[]>> = {
-    youtube: () => youtube(q, channels, c.env.DB, c.env.YOUTUBE_API_KEY),
+    youtube: () => youtube(channels, c.env.DB),
     shorts: () => shorts(channels),
     code: () => (q ? code(q) : Promise.resolve([])),
     discussions: () => (q ? discussions(q) : Promise.resolve([])),
@@ -213,7 +198,7 @@ discover.get("/", async (c) => {
   const allOk = sources.every((s) => s.ok);
   // The owner sees a broken source in the daily counters, by name.
   for (const s of sources) if (!s.ok) track(c, count(c.env.DB, `source_failed:${s.name}`));
-  const res = c.json({ items, sources, search: !!c.env.YOUTUBE_API_KEY });
+  const res = c.json({ items, sources });
   // A partial answer is served but kept briefly, so one upstream hiccup is not pinned for half an hour.
   res.headers.set("cache-control", `public, max-age=${allOk ? CACHE_SECONDS : 60}`);
   if (items.length) track(c, cache.put(cacheKey, res.clone()));
