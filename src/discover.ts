@@ -22,7 +22,7 @@ import { withFit } from "./fit";
 
 export type Found = {
   id: string;
-  kind: "video" | "paper" | "code" | "podcast" | "discussion";
+  kind: "video" | "paper" | "code" | "podcast" | "discussion" | "article";
   source: string;
   title: string;
   url: string;
@@ -39,6 +39,8 @@ export type Found = {
   top?: 1;
   /** About the interest (2), next door (1), something else (0), or the words do not say (3). Absent: not read. See fit.ts. */
   fit?: 0 | 1 | 2 | 3;
+  /** Who chose it, when it came from a public feed its owner follows. See people.ts. */
+  via?: string;
 };
 
 type Env = { Bindings: { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };

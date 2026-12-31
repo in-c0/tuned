@@ -21,6 +21,8 @@ export const RESERVED_HANDLES = new Set([
   "connect",
   "requests",
   "feeds",
+  "c",
+  "explore",
   "feeds-app",
 ]);
 

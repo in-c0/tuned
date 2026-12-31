@@ -120,6 +120,47 @@ describe("every item is read against the interest, whoever made it", () => {
   });
 });
 
+describe("a page somebody publishes", () => {
+  const A = "yt:aaaaaaaaaaa", B = "yt:bbbbbbbbbbb", GONE = "yt:ggggggggggg";
+  const oembed = () => vi.stubGlobal("fetch", async (u: string) => (String(u).includes("ggggggggggg") ? new Response("no", { status: 404 }) : Response.json({ title: "Real title <b>", author_name: "Real maker" })));
+  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const ctx = createExecutionContext(), r = await worker.fetch(new Request(`https://justtuned.com${path}`, { method, headers: { "content-type": "application/json", origin: "https://justtuned.com", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), env as any, ctx); await waitOnExecutionContext(ctx); return r;
+  };
+  const algo = { name: "Clay <script>", color: "#112233", query: "pottery", more: "glaze", less: "", dials: { fun: 15 }, src: ["youtube", "evil"], channels: [{ id: "UC" + "a".repeat(22), name: "Potter" }], profile: { taught: "private lesson" }, sent: ["private"] };
+  const make = async (picks = [A, B]) => (await (await call("POST", "/api/public", { feed: algo, curator: "Mina https://spam.shop", picks })).json()) as { id: string; secret: string; picks: string[] };
+  it("stores what was ticked, asks YouTube for the titles, and keeps nothing else it was sent", async () => {
+    oembed(); const { id, picks } = await make([A, GONE]); expect(picks).toEqual([A]);
+    const said = await (await call("GET", `/api/public/${id}`)).text(); expect(said).toContain("Real maker"); expect(said).toContain('"fun":15');
+    for (const no of ["private", "evil", "<script", "spam.shop", "secret", "key_hash"]) expect(said).not.toContain(no);
+    const page = await call("GET", `/c/${id}`), html = await page.text(); expect(page.headers.get("x-robots-tag")).toBe("noindex"); expect(html).toContain("Mina"); expect(html).toContain("Real title &lt;b&gt;");
+  });
+  it("can be changed and taken down only with its key, and is erased then", async () => {
+    oembed(); const { id, secret } = await make();
+    expect((await call("DELETE", `/api/public/${id}`, undefined, { "x-secret": "guess" })).status).toBe(403); expect((await call("PUT", `/api/public/${id}`, { feed: algo, picks: [A] })).status).toBe(403);
+    expect(((await (await call("PUT", `/api/public/${id}`, { feed: algo, picks: [B] }, { "x-secret": secret })).json()) as any).picks).toEqual([B]);
+    expect((await call("DELETE", `/api/public/${id}`, undefined, { "x-secret": secret })).status).toBe(200); expect((await call("GET", `/c/${id}`)).status).toBe(410);
+    expect(await (env.DB as D1Database).prepare("SELECT curator, feed, picks FROM public_feeds WHERE id = ?").bind(id).first()).toEqual({ curator: "", feed: "{}", picks: "[]" });
+  });
+  it("publishes nothing when YouTube is silent, and refuses anything that is not a video", async () => {
+    vi.stubGlobal("fetch", async () => { throw new Error("down"); }); expect((await call("POST", "/api/public", { feed: algo, picks: [A] })).status).toBe(502);
+    oembed(); for (const picks of [[], ["https://evil.test"], [A, "yt:short"], "x"]) expect((await call("POST", "/api/public", { feed: algo, picks })).status).toBe(400);
+  });
+  it("goes out of sight after three connections report it, not one connection three times", async () => {
+    oembed(); const { id } = await make(), report = (ip: string) => call("POST", `/api/public/${id}/report`, {}, { "cf-connecting-ip": ip });
+    for (let i = 0; i < 4; i++) await report("203.0.113.1"); expect((await call("GET", `/c/${id}`)).status).toBe(200);
+    await report("203.0.113.2"); await report("198.51.100.3"); expect((await call("GET", `/c/${id}`)).status).toBe(410);
+  });
+  it("can be followed by name or link, and nothing private of an agent's feed comes along", async () => {
+    oembed(); const db = env.DB as D1Database, { id } = await make();
+    await db.prepare("INSERT INTO creators (handle, name, kind, token) VALUES ('labbot', 'Lab Bot', 'agent', 'tok-labbot')").run();
+    const who = await db.prepare("SELECT id FROM creators WHERE handle = 'labbot'").first<{ id: number }>();
+    for (const [url, title, v] of [["https://www.youtube.com/watch?v=ccccccccccc", "Shown", "public"], ["https://x.test/p", "Hidden thing", "hidden"]]) await db.prepare("INSERT INTO items (creator_id, url, title, visibility, domain) VALUES (?, ?, ?, ?, 'x.test')").bind(who!.id, url, title, v).run();
+    const said = (await (await call("GET", `/api/people?ref=${encodeURIComponent(`@LabBot,https://justtuned.com/c/${id}`)}&q=pottery`)).json()) as any;
+    expect(said.from.map((f: any) => f.kind)).toEqual(["agent", "person"]); expect(said.items.map((i: any) => i.via)).toEqual(["Lab Bot", "Mina", "Mina"]); expect(JSON.stringify(said)).not.toMatch(/Hidden thing|tok-labbot/);
+    expect((await call("GET", "/api/people?ref=@nobody-here")).status).toBe(404);
+  });
+});
+
 describe("a shared algorithm", () => {
   it("carries the choices, and nothing that was watched or taught", () => {
     const f = feed({ sent: [item("secret", "Private thing")] }); f.profile.done["yt:watched1234"] = 1; learn(f, item("1", "Entanglement"), 1);

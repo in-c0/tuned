@@ -9,7 +9,7 @@ const KEEP = "tuned.keep.v1";
 export const SOURCE_IDS = ["youtube", "shorts", "papers", "podcasts", "code", "discussions"];
 /** A feed learns from its last MAX_LESSONS lessons. */
 const MAX_LOG = 300, MAX_DONE = 4000, MAX_LESSONS = 500;
-const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", ...DIALS.map(([k]) => `dial:${k}`)];
+const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", "people", "pub", ...DIALS.map(([k]) => `dial:${k}`)];
 const readSetting = (f, k) => (k.startsWith("dial:") ? f.dials[k.slice(5)] : f[k]);
 const writeSetting = (f, k, v) => { if (k.startsWith("dial:")) f.dials[k.slice(5)] = v; else f[k] = v; };
 
@@ -28,8 +28,8 @@ export function cleanItem(i) {
   const o = obj(i), url = text(o.url, 600);
   if (!text(o.id, 200) || !text(o.title, 400) || !url.startsWith("https://")) return null;
   const t = /^\d{3}$/.test(o.t) ? { t: o.t } : {};
-  return { id: text(o.id, 200), kind: ["video", "paper", "code", "podcast", "discussion"].includes(o.kind) ? o.kind : "discussion", source: text(o.source, 80), title: text(o.title, 400), url, by: text(o.by, 200), text: text(o.text, 400),
-    thumb: text(o.thumb, 400).startsWith("https://") ? text(o.thumb, 400) : "", at: Number.isNaN(Date.parse(o.at)) ? "" : text(o.at, 40), score: +o.score || 0, seconds: +o.seconds || 0, ...t, ...(o.sent ? { sent: text(o.sent, 80), sentAt: time(o.sentAt) || 1 } : {}) };
+  return { id: text(o.id, 200), kind: ["video", "paper", "code", "podcast", "discussion", "article"].includes(o.kind) ? o.kind : "discussion", source: text(o.source, 80), title: text(o.title, 400), url, by: text(o.by, 200), text: text(o.text, 400),
+    thumb: text(o.thumb, 400).startsWith("https://") ? text(o.thumb, 400) : "", at: Number.isNaN(Date.parse(o.at)) ? "" : text(o.at, 40), score: +o.score || 0, seconds: +o.seconds || 0, ...t, ...(o.via ? { via: text(o.via, 80) } : {}), ...([0, 1, 2, 3].includes(o.fit) ? { fit: o.fit } : {}), ...(o.sent ? { sent: text(o.sent, 80), sentAt: time(o.sentAt) || 1 } : {}) };
 }
 /** One thing its owner told a feed: more or less of an item (d), or forget a word or maker (f). Lessons are
  *  only ever added or taken back (x), so two devices that both teach can simply be united. */
@@ -52,7 +52,12 @@ export function cleanFeed(f) {
   if (!lessons.length && Object.keys({ ...terms, ...by }).length) lessons.push({ k: "before", at: 1, w: [], b: "", set: { terms, by } });
   const shown = {}; for (const [k, v] of Object.entries(obj(p.shown))) if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && k !== "__proto__") shown[k] = v;
   const channels = list(o.channels).filter((c, i, all) => /^UC[\w-]{22}$/.test(c?.id) && all.findIndex((x) => x?.id === c.id) === i).slice(0, 12).map((c) => ({ id: c.id, name: text(c.name, 80) || "YouTube channel" }));
+  // Public Tuned feeds followed in here, and the page its owner made public from it, with the key to change it.
+  const people = list(o.people).filter((p, i, all) => /^(@[a-z0-9_-]{2,30}|c:[\w-]{12})$/.test(p?.ref) && all.findIndex((x) => x?.ref === p.ref) === i).slice(0, 12).map((p) => ({ ref: p.ref, name: text(p.name, 80) || p.ref }));
+  const pub = /^[\w-]{12}$/.test(o.pub?.id) && /^[\w-]{24}$/.test(o.pub?.secret) ? { id: o.pub.id, secret: o.pub.secret, curator: text(o.pub.curator, 40), picks: list(o.pub.picks).filter((x) => /^yt:[\w-]{11}$/.test(x)).slice(0, 60) } : null;
+  const liked = list(o.liked).map((l) => { const item = cleanItem(l?.item); return item && { item, at: time(l.at) || 1 }; }).filter(Boolean).slice(0, 120);
   return {
+    people, pub, liked,
     id: o.id, name, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#F2B705", query: text(o.query, 80), more: text(o.more, 200), less: text(o.less, 200), dials,
     src: SOURCE_IDS.filter((s) => list(o.src).includes(s)), channels, set: numbers(o.set, 1e14), lessons,
     profile: { ...taught(lessons), done: Object.fromEntries(done), back: numbers(p.back, 1e14), shown },
@@ -87,6 +92,8 @@ function mergeFeed(mine, theirs) {
   mine.log = [...log.values()].filter((l) => !(back[l.item.id] >= l.at)).sort((a, b) => b.at - a.at || (a.item.id < b.item.id ? -1 : 1)).slice(0, MAX_LOG);
   const sent = new Map(); for (const i of [...mine.sent, ...theirs.sent]) { const m = sent.get(i.id); if (!m || i.sentAt > m.sentAt) sent.set(i.id, i); }
   mine.sent = [...sent.values()].filter((i) => !(Math.max(done[i.id] || 0, back[i.id] || 0) > i.sentAt)).sort((a, b) => b.sentAt - a.sentAt || (a.id < b.id ? -1 : 1)).slice(0, 50);
+  const liked = new Map(); for (const l of [...mine.liked, ...theirs.liked]) { const m = liked.get(l.item.id); if (!m || l.at > m.at) liked.set(l.item.id, l); }
+  mine.liked = [...liked.values()].sort((a, b) => b.at - a.at || (a.item.id < b.item.id ? -1 : 1)).slice(0, 120);
   mine.last = Math.max(mine.last, theirs.last); mine.made = Math.min(mine.made || theirs.made, theirs.made || mine.made);
   if (mine.asked || theirs.asked) mine.asked = Math.max(mine.asked || 0, theirs.asked || 0);
 }

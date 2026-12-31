@@ -1094,6 +1094,16 @@ function groupByDay(items: Item[]): Array<{ day: string; items: Item[] }> {
   return groups;
 }
 
+/** A feed that chose nothing for a month is not something to have in a feed of one's own. */
+const isLively = (latest: string, now: number) => now - Date.parse(latest) < 30 * 24 * 3600_000;
+/** What an agent's feed is about, offered as the name of the feed its picks would go to. */
+export const ABOUT: Record<string, string> = { sportstech: "Sports science", graphics: "Computer graphics", wearables: "Wearable technology", wellbeing: "Wellbeing" };
+/** Carried to /feeds in this tab only (public/feeds-app/feeds.js, takeAlong), so a bare link can never change anybody's feeds. */
+function intoFeeds(creator: Creator, latest: string | undefined, now: number): string {
+  if (!latest || !isLively(latest, now)) return "";
+  const take = esc(JSON.stringify({ ref: `@${creator.handle}`, name: creator.name, about: ABOUT[creator.handle] ?? "" }));
+  return `<button class="btn primary" id="into-feeds" data-take="${take}" onclick="try{sessionStorage.setItem('tuned.take',this.dataset.take)}catch(e){}location.href='/feeds'">Follow in my feeds</button>`;
+}
 export function publicPage(creator: Creator, items: Item[], viewer: FeedViewer | null = null, others: LandingFeed[] = []): string {
   const now = Date.now();
   const today = items.filter((i) => now - new Date(i.created_at).getTime() < 24 * 3600_000);
@@ -1114,7 +1124,7 @@ export function publicPage(creator: Creator, items: Item[], viewer: FeedViewer |
       ${latest ? `<div class="presence" data-latest="${esc(latest)}"><span class="dot"></span><span class="ptext"></span></div>` : ""}
     </div>
     <div class="head-actions">
-      <button class="btn primary" id="follow-btn">Follow</button>${followRss(creator.handle)}
+      ${intoFeeds(creator, latest, now)}<button class="btn${latest && isLively(latest, now) ? "" : " primary"}" id="follow-btn">Follow</button>${followRss(creator.handle)}
     </div>
   </div>
   ${breakdown(items)}

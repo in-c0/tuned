@@ -101,6 +101,8 @@ const ALLOWED = [
   "feeds_typed_played",
   "feeds_typed_empty",
   "feeds_arrived",
+  "feeds_published", "feeds_followed", "feeds_copied",
+  "feeds_ad_published", "feeds_ad_followed", "feeds_ad_copied",
   "feeds_ad_arrived", "feeds_ad_typed", "feeds_ad_started", "feeds_ad_played", "feeds_ad_typed_played", "feeds_ad_steered", "feeds_ad_back_day1", "feeds_ad_back_week1", "feeds_ad_back_day7", "feeds_ad_typed_empty",
   "landing_render",
   "landing_engage",
@@ -117,7 +119,7 @@ const ALLOWED = [
 // `find_follow_open` and `find_follow_rss` are that page's follow dialog, added 2026-09-18 and
 // deliberately separate names from the feed page's pair: they belong to the same different
 // script, and they must never fire on `/` for the same reason.
-const NEVER_HERE = ["feeds_typed", "feeds_started", "feeds_played", "feeds_steered", "feeds_back_day1", "feeds_back_day7", "feeds_back_week1", "feeds_typed_played", "feeds_typed_empty", "feeds_arrived", "feeds_ad_arrived", "feeds_ad_typed", "feeds_ad_started", "feeds_ad_played", "feeds_ad_typed_played", "feeds_ad_steered", "feeds_ad_back_day1", "feeds_ad_back_week1", "feeds_ad_back_day7", "feeds_ad_typed_empty", "follow_open", "feed_render", "follow_rss", "item_render", "find_follow_open", "find_follow_rss"];
+const NEVER_HERE = ["feeds_typed", "feeds_started", "feeds_played", "feeds_steered", "feeds_back_day1", "feeds_back_day7", "feeds_back_week1", "feeds_typed_played", "feeds_typed_empty", "feeds_arrived", "feeds_published", "feeds_followed", "feeds_copied", "feeds_ad_published", "feeds_ad_followed", "feeds_ad_copied", "feeds_ad_arrived", "feeds_ad_typed", "feeds_ad_started", "feeds_ad_played", "feeds_ad_typed_played", "feeds_ad_steered", "feeds_ad_back_day1", "feeds_ad_back_week1", "feeds_ad_back_day7", "feeds_ad_typed_empty", "follow_open", "feed_render", "follow_rss", "item_render", "find_follow_open", "find_follow_rss"];
 
 // The one pulse on this page that asks nothing of the visitor. Every other name here is
 // interaction-gated, and that difference is what the assertions below are built around.
