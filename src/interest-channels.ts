@@ -20,8 +20,11 @@ type Env = { DB: D1Database; AI?: AiRunner; PER_ADDRESS?: { limit(o: { key: stri
 /** We could not look. Different from having looked and found nobody, and never remembered as that. */
 class CouldNotLook extends Error {}
 
-/** Naming real channels takes a model that has read a great deal; judging a list of titles does not. */
-export const PROPOSERS = ["@cf/moonshotai/kimi-k2.6", "@cf/zai-org/glm-5.2", "@cf/google/gemma-4-26b-a4b-it"];
+/** Naming real channels takes a model that has read a great deal; judging a list of titles does not. Two such
+ *  models are asked together, because each knows channels the other does not and Cloudflare retires models
+ *  (both earlier choices stopped answering on 2026-11-20). The small ones stand in when neither answers. */
+export const PROPOSERS = ["@cf/deepseek-ai/deepseek-v4.1-flash-1214", "@cf/zai-org/glm-5.3"];
+export const STAND_INS = ["@cf/google/gemma-4-26b-a4b-it"];
 export const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 /** A ceiling on what strangers can make this account spend in a UTC day. */
 export const MAX_MODEL_LOOKUPS_PER_DAY = 600;
@@ -85,7 +88,7 @@ export function jsonArray(text: string): unknown[] | null {
 }
 async function ask(ai: AiRunner, model: string, system: string, user: string, max_tokens: number, wait = 20_000): Promise<unknown[]> {
   // Reasoning first and answering second would spend the whole allowance on the first.
-  const quiet = model === MODEL ? {} : { chat_template_kwargs: { thinking: false, enable_thinking: false } };
+  const quiet = model === MODEL ? {} : { ...(PROPOSERS.includes(model) ? { reasoning_effort: "none" } : {}), chat_template_kwargs: { thinking: false, enable_thinking: false } };
   const run = ai.run(model, { messages: [{ role: "system", content: system }, { role: "user", content: user }], max_tokens, temperature: 0.2, ...quiet });
   const out = await Promise.race([run, new Promise<null>((r) => setTimeout(() => r(null), wait))]);
   if (out === null) throw new CouldNotLook("no answer in time");
@@ -134,21 +137,24 @@ async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]>
   const want = (who: string) => `Up to 16 channels that make regular long videos specifically about this interest: ${who}. Different creators. If the interest is written in a language other than English, prefer channels in that language.\nInterest: ${JSON.stringify(q)}`;
   // Two questions at once: one list alone tends to be the same few famous names, or none for a narrow interest.
   const kinds = ["the best known, best first", "specialists, practitioners, teachers, shops, museums, clubs and associations, large or small"];
-  // The larger models know more channels. Each stands in for the one before; the small one comes last.
-  let names: unknown[] = [];
-  for (const model of [...PROPOSERS, MODEL]) {
-    const lists = await Promise.allSettled((model === MODEL ? kinds.slice(0, 1) : kinds).map((who) => ask(env.AI!, model, system, want(who), 2000, 18_000)));
-    names = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
-    if (lists.some((l) => l.status === "fulfilled")) { looked_.by = model.split("/").pop(); break; }
-    const why = (lists[0] as PromiseRejectedResult).reason;
-    (looked_.not ??= []).push(`${model.split("/").pop()}: ${String(why?.message ?? why).slice(0, 120)}`);
+  const short = (model: string) => model.split("/").pop()!;
+  let lists: unknown[][] = [];
+  const rounds = [[[PROPOSERS[0], kinds[0]], [PROPOSERS[0], kinds[1]], [PROPOSERS[1], kinds[1]]], ...STAND_INS.map((m) => kinds.map((k) => [m, k])), [[MODEL, kinds[0]]]];
+  for (const round of rounds) {
+    const said = await Promise.allSettled(round.map(([model, who]) => ask(env.AI!, model, system, want(who), 2000, 14_000)));
+    lists = said.flatMap((l) => (l.status === "fulfilled" ? [l.value] : []));
+    const why = new Map(said.flatMap((l, i) => (l.status === "rejected" ? [[short(round[i][0]), String(l.reason?.message ?? l.reason).slice(0, 120)] as const] : [])));
+    for (const [model, reason] of why) (looked_.not ??= []).push(`${model}: ${reason}`);
+    if (lists.length) { looked_.by = [...new Set(round.filter((_, i) => said[i].status === "fulfilled").map(([m]) => short(m)))].join("+"); break; }
   }
+  // One from each list in turn, so that no list is cut off by the limit further down.
+  const names = Array.from({ length: Math.max(0, ...lists.map((l) => l.length)) }, (_, i) => lists.flatMap((l) => (i < l.length ? [l[i]] : []))).flat();
   if (!looked_.by) throw new CouldNotLook("no model answered");
   const handles = [...new Set((names as { name?: unknown; handle?: unknown }[]).flatMap((n) => {
     // Models remember names better than handles, and a handle is often the name in one word.
     const of = (x: unknown) => (typeof x === "string" ? x.replace(/^.*@/, "").replace(/[\s'’&!.,:|()]+/g, "") : "");
     return [of(n?.handle), of(n?.name)];
-  }).filter((h) => /^[\w\-·\p{L}]{3,40}$/u.test(h)).map((h) => h.toLowerCase()))].slice(0, 44);
+  }).filter((h) => /^[\w\-·\p{L}]{3,40}$/u.test(h)).map((h) => h.toLowerCase()))].slice(0, 48);
   looked_.named = names.length;
   const looked = await Promise.all(handles.map(inspect));
   const seen = looked.filter((c): c is Seen => !!c && c !== "unsure").filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i);
@@ -176,7 +182,7 @@ async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]>
 export async function channelsFor(q: string, env: Env, address = "", seen: (name: string) => void = () => {}): Promise<Answer> {
   const listed = lookup(q.toLowerCase());
   // The number goes up when answers are found in a better way, so that old ones are asked again.
-  const phrase = `5|${q.toLowerCase()}`;
+  const phrase = `6|${q.toLowerCase()}`;
   if (listed.exact && listed.channels.length >= ENOUGH) return { channels: listed.channels, by: "list" };
   let found: Channel[] = [], unsure = false, looked: Looked | undefined;
   try {
@@ -190,6 +196,8 @@ export async function channelsFor(q: string, env: Env, address = "", seen: (name
     else if (!(await mayAsk(env.DB))) { unsure = true; seen("interest_capped"); }
     else {
       const now = await propose(q, env, (looked = { named: 0, real: 0, kept: 0 }));
+      // A model that stopped answering is noticed here and not weeks later.
+      if (looked.not) seen("interest_standin");
       found = [...now, ...found.filter((c) => !now.some((n) => n.id === c.id))].slice(0, 9);
       await env.DB.prepare("INSERT OR REPLACE INTO interest_channels (phrase, channels) VALUES (?, ?)").bind(phrase, JSON.stringify(found)).run();
     }
