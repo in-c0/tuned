@@ -22,6 +22,11 @@
   // "why it matters" note on a find page (src/context.ts; owner exception 2026-11-09). Metered
   // per call on the existing Cloudflare account; at most one call per published find.
   "ai": { "binding": "AI" },
+  // Counts requests per address in memory for a minute, for the two routes a script could abuse:
+  // model lookups (src/interest-channels.ts) and new kept copies (src/keep.ts). Nothing is stored.
+  "ratelimits": [
+    { "name": "PER_ADDRESS", "namespace_id": "4201", "simple": { "limit": 20, "period": 60 } }
+  ],
   "assets": {
     "directory": "./public"
   },

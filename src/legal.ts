@@ -90,7 +90,7 @@ export function termsPage(): string {
 export function privacyPage(): string {
   return legalLayout("Privacy Policy", `
   <h1>Privacy Policy</h1>
-  <div class="eff">Version 0.1 · Effective ${EFFECTIVE} · We handle personal information consistent with the Australian Privacy Principles.</div>
+  <div class="eff">Version 0.2 · Effective 31 December 2026 · We handle personal information consistent with the Australian Privacy Principles.</div>
 
   <h2>What we collect</h2>
   <ul>
@@ -104,11 +104,11 @@ export function privacyPage(): string {
   <p><b>Interest feeds</b> (<a href="/feeds">/feeds</a>) are kept in your own browser: their settings, what you taught them and what
   you opened. To fill a feed, your browser sends our server its search phrase and the public YouTube channels it lists;
   we pass those to the sources named on the page and cache the public results for up to 30 minutes. For an interest we have no channels for, an AI model
-  run by our hosting provider suggests some from the phrase; we keep the phrase and the channels found, without anything about who asked. For research papers and
+  run by our hosting provider suggests some from the phrase; we keep the phrase and the channels found in our database, without anything about who asked. Like any request, these also pass through our hosting provider's logs, with the phrase in the address, for a few days. For research papers and
   podcasts your browser asks OpenAlex and Apple directly, with the search phrase only. Thumbnails load
   from the source, and videos play in YouTube's privacy-enhanced player. We count, without identifying you, how many browsers reach a step such as starting a feed or coming back the next day.</p>
   <p><b>If you ask for a link to your feeds</b>, your browser encrypts them and we store the result. The key is in the part of the link that is never sent to us,
-  so we cannot read them; anyone you give the link to can. You can delete that copy from the same place you made it, and we delete copies nobody has opened for ${KEEP_DAYS} days.</p>
+  so we cannot read them; anyone you give the link to can. You can delete that copy from the same place you made it: its content is erased and the link stops working on every device. We delete copies nobody has opened for ${KEEP_DAYS} days. To stop abuse, our hosting provider counts requests per network address for a minute; we do not store addresses.</p>
 
   <h2>How we use it</h2>
   <p>To operate the service, review membership applications, and contact you about your application, membership, or

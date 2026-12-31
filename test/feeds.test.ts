@@ -9,7 +9,7 @@ import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor } from "../src/interest-channels";
 // @ts-expect-error plain browser module, no types
-import { DIALS, blank, learn, rank, score, portable, words } from "../public/feeds-app/rank.js";
+import { DIALS, blank, learn, unlearn, forget, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
 import { STARTERS } from "../public/feeds-app/starters.js";
 // @ts-expect-error plain browser module, no types
@@ -103,26 +103,37 @@ describe("a shared algorithm", () => {
 });
 
 describe("the same feeds in two places", () => {
-  const f = (id: string, u: number, over = {}) => cleanFeed({ id, name: id, u, ...over });
-  it("keeps what each side added, and keeps a deleted feed deleted", () => {
-    const here = { feeds: [f("aaaa", 5), f("bbbb", 5)], gone: {} };
-    mergeInto(here, { feeds: [f("aaaa", 9, { name: "Renamed" }), f("cccc", 1)], gone: { bbbb: 7 } });
-    expect(here.feeds.map((x: any) => x.name)).toEqual(["Renamed", "cccc"]);
-    mergeInto(here, { feeds: [f("bbbb", 99)], gone: {} }); expect(here.feeds.map((x: any) => x.id)).toEqual(["aaaa", "cccc"]);
+  const f = (id: string, over = {}) => cleanFeed({ id, name: id, query: "quantum physics", ...over });
+  const copy = (x: any) => cleanState(JSON.parse(JSON.stringify(x)));
+  const both = (a: any, b: any) => [mergeInto(copy(a), copy(b)), mergeInto(copy(b), copy(a))].map((s: any) => JSON.parse(JSON.stringify(s.feeds.sort((x: any, y: any) => (x.id < y.id ? -1 : 1)))));
+  it("keeps every lesson, setting and handled item from both, whichever way round they meet", () => {
+    const base = { feeds: [f("aaaa")], gone: {} }, phone = copy(base), laptop = copy(base), p = phone.feeds[0], l = laptop.feeds[0];
+    learn(p, item("1", "Entanglement"), 1, 100); p.dials.credible = 100; p.set["dial:credible"] = 100; p.less = "moon"; p.set.less = 101; p.profile.done.x = 100;
+    l.last = 500; learn(l, item("2", "Superconductors"), -1, 200); l.dials.fun = 0; l.set["dial:fun"] = 200; l.profile.done.y = 200;
+    const [one, two] = both(phone, laptop); expect(one).toEqual(two);
+    expect(one[0]).toMatchObject({ less: "moon", dials: { credible: 100, fun: 0 }, profile: { terms: { entanglement: 0.6, superconductor: -0.6 }, done: { x: 100, y: 200 } } });
   });
-  it("unites what both sides handled when both changed, and trusts an undo when only one did", () => {
-    const mine = { feeds: [f("aaaa", 6, { profile: { done: { x: 1 } } })], gone: {} };
-    mergeInto(mine, { feeds: [f("aaaa", 8, { profile: { done: { y: 1 } } })], gone: {} }, { aaaa: 3 });
-    expect(Object.keys(mine.feeds[0].profile.done).sort()).toEqual(["x", "y"]);
-    const quiet = { feeds: [f("aaaa", 6, { profile: { done: { x: 1 } } })], gone: {} };
-    mergeInto(quiet, { feeds: [f("aaaa", 8)], gone: {} }, { aaaa: 6 }); expect(quiet.feeds[0].profile.done).toEqual({});
+  it("only opening a feed elsewhere changes nothing that was taught", () => {
+    const phone = { feeds: [f("aaaa")], gone: {} }, laptop = copy(phone); learn(phone.feeds[0], item("1", "Entanglement"), 1, 100); laptop.feeds[0].last = 9e12; laptop.feeds[0].profile.shown.q = [1, 1];
+    for (const [x] of both(phone, laptop)) expect(x.profile.terms).toEqual({ entanglement: 0.6 });
   });
+  it("lets an undo on one device win over the copy that has not heard of it", () => {
+    const a = { feeds: [f("aaaa")], gone: {} }, i = item("1", "Entanglement"); learn(a.feeds[0], i, -1, 100); a.feeds[0].profile.done["1"] = 100;
+    const stale = copy(a); unlearn(a.feeds[0], i, -1); delete a.feeds[0].profile.done["1"]; a.feeds[0].profile.back["1"] = 150;
+    for (const [x] of both(a, stale)) { expect(x.profile.terms).toEqual({}); expect(rank(x, [i], NOW)).toHaveLength(1); }
+  });
+  it("keeps a deleted feed deleted, and what was forgotten forgotten", () => {
+    const a = { feeds: [f("aaaa"), f("bbbb")], gone: {} }; learn(a.feeds[0], item("1", "Entanglement"), 1, 100); const old = copy(a);
+    forget(a.feeds[0], "terms", "entanglement", 200); a.feeds.pop(); (a.gone as any).bbbb = 9;
+    for (const s of [mergeInto(copy(a), copy(old)), mergeInto(copy(old), copy(a))]) { expect(s.feeds.map((x: any) => x.id)).toEqual(["aaaa"]); expect(s.feeds[0].profile.terms).toEqual({}); }
+  });
+  it("carries over what was learned before lessons were kept", () => expect(f("aaaa", { profile: { terms: { qubit: 1.2 }, by: { Lab: 0.7 } } }).profile).toMatchObject({ terms: { qubit: 1.2 }, by: { Lab: 0.7 } }));
 });
 
 describe("an interest somebody typed", () => {
   it("finds the listed channels by name, other word, plural and nearest phrase", () => {
     for (const p of ["carburetors", "Carburetor", "vintage carburetors"]) expect(lookup(p.toLowerCase()).channels.length, p).toBeGreaterThanOrEqual(4);
-    expect(lookup("carburetor").exact).toBe(true); expect(lookup("vintage carburetors").exact).toBe(false); expect(lookup("cello")).toMatchObject({ exact: false }); expect(lookup("cello").channels.length).toBeGreaterThan(2); expect(lookup("zzzz")).toEqual({ exact: false, channels: [] });
+    expect(lookup("carburetor").exact).toBe(true); expect(lookup("vintage carburetors").exact).toBe(false); expect(lookup("cello")).toMatchObject({ exact: false }); expect(lookup("cello").channels.length).toBeGreaterThan(2); expect(lookup("zzzz")).toEqual({ exact: false, channels: [] }); expect(lookup("nest building").channels).toEqual([]); expect(lookup("sourdough baking").name).toBe("Sourdough");
     expect(new Set(INTERESTS.map(([n]) => n.toLowerCase())).size).toBe(INTERESTS.length);
   });
   it("trusts the model only as far as YouTube confirms, remembers the answer and asks once", async () => {
@@ -136,14 +147,19 @@ describe("an interest somebody typed", () => {
       return new Response("no", { status: 404 });
     });
     let calls = 0;
-    const AI = { run: async () => (++calls === 1 ? { response: 'Sure: ["@goodones","offtopic","invented1"]' } : { response: [{ n: 0, about: true, credible: 7, challenge: 4, fun: 12 }, { n: 1, about: false }] }) };
+    const AI = { run: async () => (++calls === 1 ? { choices: [{ message: { content: 'Sure: [{"name":"Good Ones","handle":"@wrong-handle"},{"name":"Off","handle":"offtopic"},{"name":"Invented 1"}]' } }] } : { response: [{ n: 0, about: true, credible: 7, challenge: 4, fun: 12 }, { n: 1, about: false }] }) };
     const e = { DB: env.DB as D1Database, AI };
     expect(await channelsFor("Kokedama", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model" });
     expect(await channelsFor("kokedama", e)).toMatchObject({ by: "model" }); expect(calls).toBe(2);
     expect(await (env.DB as D1Database).prepare("SELECT traits FROM channel_traits WHERE id = ?").bind(real).first()).toEqual({ traits: "749" });
   });
   it("says it has nothing rather than failing when the model is away", async () => {
-    expect(await channelsFor("qwertyish", { DB: env.DB as D1Database, AI: { run: async () => { throw new Error("down"); } } })).toEqual({ channels: [], by: "none" });
+    const names: string[] = [], db = env.DB as D1Database, down = { DB: db, AI: { run: async () => { throw new Error("down"); } } };
+    expect(await channelsFor("qwertyish", down, "", (n) => names.push(n))).toEqual({ channels: [], by: "busy" }); expect(names).toEqual(["interest_failed"]);
+    // Not remembered as "nobody": the next person is looked up again.
+    expect(await channelsFor("qwertyish", { DB: db, AI: { run: async () => ({ response: "[]" }) } })).toEqual({ channels: [], by: "none" });
+    expect(await channelsFor("vintage carburetors", down)).toMatchObject({ by: "busy", near: "Carburetors" });
+    expect(await channelsFor("limited", { ...down, PER_ADDRESS: { limit: async () => ({ success: false }) } }, "1", (n) => names.push(n))).toEqual({ channels: [], by: "busy" }); expect(names.at(-1)).toBe("interest_limited");
   });
 });
 
@@ -158,12 +174,12 @@ describe("a kept copy", () => {
     expect((await put(id, { rev: 1, blob })).status).toBe(409);
     const r = await get(`/api/keep/${id}`); expect(r.headers.get("cache-control")).toBe("no-store"); expect(await r.json()).toEqual({ rev: 2, blob: blob + "y" });
     const ctx = createExecutionContext(); await worker.fetch(new Request(`https://tuned.test/api/keep/${id}`, { method: "DELETE" }), env as never, ctx); await waitOnExecutionContext(ctx);
-    expect((await get(`/api/keep/${id}`)).status).toBe(404);
+    expect((await get(`/api/keep/${id}`)).status).toBe(410); expect((await put(id, { rev: 0, blob })).status).toBe(410); expect((await put(id, { rev: 2, blob })).status).toBe(410);
   });
   it("takes only what the page writes", async () => {
-    expect((await put("short", { rev: 0, blob })).status).toBe(404);
+    const id = "b".repeat(64); expect((await put("short", { rev: 0, blob })).status).toBe(404);
     expect((await put(id, { rev: 0, blob: "<script>" })).status).toBe(400);
-    expect((await put(id, { rev: 0, blob: "x".repeat(700_001) })).status).toBe(413);
+    expect((await put(id, { rev: 0, blob: "x".repeat(400_001) })).status).toBe(413);
   });
 });
 
@@ -194,6 +210,11 @@ describe("discovery", () => {
     const j: any = await (await get("/api/discover?q=bell&yt=UC7_gcs09iThXybpVgjHZ_7g&src=youtube,code")).json();
     expect(j.items.length).toBe(1);
     expect(j.sources).toEqual([{ name: "youtube", ok: true, n: 1 }, { name: "code", ok: false, n: 0 }]);
+  });
+  it("tells a YouTube that has nothing for anybody apart from a channel that has nothing", async () => {
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 404 }));
+    const j = async (yt: string) => ((await (await get(`/api/discover?q=lanes&yt=${yt}&src=youtube`)).json()) as any).sources[0].ok;
+    expect(await j("UCcccccccccccccccccccccc")).toBe(true); expect(await j("UCcccccccccccccccccccccc,UCdddddddddddddddddddddd")).toBe(false);
   });
   it("refuses an empty request and serves the page", async () => {
     expect((await get("/api/discover")).status).toBe(400);
