@@ -20,3 +20,9 @@ Report, at most 600 words:
 3. VERDICT line: `VERDICT: APPROVE | APPROVE WITH LIMITS | REJECT`, `SCORE: n/10`, `CONFIDENCE: n%` that the launch metrics of your field
    will be met if strangers arrive, and why not higher. Say what evidence only real visitors can give.
 4. The smallest change that would raise your score by a point.
+
+## Round 2 (2026-12-31, later)
+The build changed after round 1. Read your seat's `reviews/approve-1-<field>.md` and retest EVERY defect listed there on the build below, by the same steps,
+then look for new ones the changes may have caused. The AI step is still off on this machine; production (https://justtuned.com/feeds, reachable with the
+same Playwright settings, and `curl https://justtuned.com/api/discover/channels?q=...`) has it on: you may make at most 15 lookups there.
+Report file: `reviews/approve-2-<field>.md`, same format, at most 450 words.

@@ -58,7 +58,7 @@ export function cleanFeed(f) {
     profile: { ...taught(lessons), done: Object.fromEntries(done), back: numbers(p.back, 1e14), shown },
     sent: list(o.sent).map(cleanItem).filter((i) => i?.sent).slice(0, 50),
     log: list(o.log).map((l) => { const item = cleanItem(l?.item); return item && { item, did: text(l.did, 90), at: time(l.at) }; }).filter(Boolean).slice(0, MAX_LOG),
-    made: time(o.made), last: time(o.last), ...(o.asked ? { asked: time(o.asked) } : {}), ...(o.typed ? { typed: 1 } : {}),
+    made: time(o.made), last: time(o.last), ...(o.asked ? { asked: time(o.asked) } : {}), ...(o.typed ? { typed: 1 } : {}), ...(o.loan ? { loan: 1 } : {}),
   };
 }
 export function cleanState(s) {
@@ -123,12 +123,13 @@ function write() {
 /** The only way anything changes. Another tab may have written since this one read, so read, change and
  *  write in one breath: storage is synchronous, and no other tab can come in between. Which settings the
  *  change touched is worked out here, so no caller can forget to say. */
-export function edit(f, change) {
+export function edit(f, change, quiet = false) {
   pull();
   if (f && !f.temp && !state.feeds.includes(f)) return false; // deleted elsewhere
   const was = f && SETTINGS.map((k) => JSON.stringify(readSetting(f, k)));
   change?.(f);
-  if (f) SETTINGS.forEach((k, i) => { if (JSON.stringify(readSetting(f, k)) !== was[i]) f.set[k] = Math.max(Date.now(), (f.set[k] || 0) + 1); });
+  // `quiet`: the page filled something in; it was not somebody's choice, so it must not beat one.
+  if (f && !quiet) SETTINGS.forEach((k, i) => { if (JSON.stringify(readSetting(f, k)) !== was[i]) f.set[k] = Math.max(Date.now(), (f.set[k] || 0) + 1); });
   if (f?.temp) return true;
   write(); schedule();
   return true;
@@ -185,14 +186,19 @@ export async function stopKeeping() { if (!kept) return; const { id } = await ke
 let timer, busy = null, again = false, sentAs = "";
 function schedule() { if (kept) { clearTimeout(timer); timer = setTimeout(() => push().catch(() => {}), 2500); } }
 export function push() { if (busy) { again = true; return busy; } busy = doPush().finally(() => { busy = null; if (again) { again = false; schedule(); } }); return busy; }
+const LIMIT = 390_000;
+/** History is the bulky part, and the part a copy can do without. */
+async function fitted(key) {
+  let blob = await seal(key, state);
+  for (const [log, done] of [[60, 1000], [10, 200]]) { if (blob.length <= LIMIT) break; blob = await seal(key, { ...state, feeds: state.feeds.map((f) => ({ ...f, log: f.log.slice(0, log), profile: { ...f.profile, done: Object.fromEntries(Object.entries(f.profile.done).sort((a, b) => b[1] - a[1]).slice(0, done)) } })) }); }
+  return blob;
+}
 async function doPush() {
   if (!kept) return;
   const { secret } = kept, { id, key } = await keysFrom(secret);
-  // Something was lost here, so what is left must never replace the copy: bring the copy back first.
-  if (damaged && kept.rev) await fetchInto(secret);
   for (let i = 0; i < 4 && kept?.secret === secret; i++) {
     const now = JSON.stringify(state); if (kept.rev && now === sentAs) return;
-    const r = await fetch(`/api/keep/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rev: kept.rev, blob: await seal(key, state) }) });
+    const r = await fetch(`/api/keep/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rev: kept.rev, blob: await fitted(key) }) });
     if (r.status === 410) return deletedElsewhere();
     if (r.ok) { if (kept) { kept.rev = (await r.json()).rev; remember(); } sentAs = now; return; }
     if (r.status !== 409) throw new Error(String(r.status));
@@ -206,7 +212,7 @@ async function fetchInto(secret) {
   if (!kept) return;
   kept.rev = found ? found.rev : 0;
   if (found) { const theirs = canon(found.state); pull(); mergeInto(state, found.state); write(); if (canon(state) === theirs) sentAs = JSON.stringify(state); }
-  damaged = false; remember();
+  remember();
 }
 /** Pick up what another device did. Resolves true when something changed here. */
 export async function sync() {
@@ -216,3 +222,6 @@ export async function sync() {
   return JSON.stringify(state) !== before;
 }
 if (typeof localStorage !== "undefined") pull();
+// Something was lost here. What is left must never replace the copy, so forget which version this was: the next
+// write is then refused, brings the copy back and joins the two. Written down, because the next visit may be first.
+if (damaged && kept) { kept.rev = 0; remember(); }

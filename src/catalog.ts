@@ -832,7 +832,7 @@ const CHANNELS: [string, string, string][] = [
   ["UCbZdXox6mKHdcT2QdVT-goQ", "Vancouver Carpenter", "535"],
   ["UCb_MAhL8Thb3HJ_wPkH3gcw", "Phil Edwards", "556"],
   ["UCbaDmeVvDpc3bOGsS_-zseA", "Buzzsprout — Learn How to Podcast", "422"],
-  ["UCbcxFkd6B9xUU54InHv4Tig", "Tennis TV", "626"],
+  ["UCbcxFkd6B9xUU54InHv4Tig", "Tennis TV", "326"],
   ["UCbfPq-uRqonJQli41muSLeQ", "Breathe and Flow", "413"],
   ["UCbfYPyITQ-7l4upoX8nvctg", "Two Minute Papers", "665"],
   ["UCbgBDBrwsikmtoLqtpc59Bw", "Teaching Tech", "534"],

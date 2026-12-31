@@ -8,7 +8,7 @@ import { DIRECT } from "./direct.js";
 
 const { state, edit, uid } = store;
 const app = document.getElementById("app");
-const COLORS = ["#F2B705", "#2F6BFF", "#E8622C", "#12A36D", "#E0549B", "#7A3FF2", "#D7263D", "#0FA3B1", "#B7D416", "#A85832", "#16213F", "#5B6B3A"];
+const COLORS = ["#F2B705", "#2A63F6", "#E8622C", "#12A36D", "#E0549B", "#7A3FF2", "#D7263D", "#0FA3B1", "#B7D416", "#A85832", "#16213F", "#5B6B3A"];
 const SRC = [["youtube", "YouTube"], ["shorts", "Shorts"], ["podcasts", "Podcasts"], ["papers", "Research papers"], ["code", "GitHub"], ["discussions", "Hacker News"]];
 const KINDS = [["all", "All"], ["watch", "Watch", ["video"]], ["read", "Read", ["paper", "discussion", "code"]], ["listen", "Listen", ["podcast"]], ["seen", "Seen"]];
 const PAGE = 18;
@@ -43,11 +43,12 @@ function warnIfBlocked() { if (store.storageBlocked()) toast("This browser block
 
 const nextColor = (taken = state.feeds) => COLORS.find((c) => !taken.some((f) => f.color === c)) || COLORS[taken.length % COLORS.length];
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const typed = (f) => Object.assign(f, { typed: 1 });
 function make(name, taken) {
   const s = STARTERS.find((x) => same(x.name, name));
   const said = name.trim(), known = TOPICS.find((t) => same(t, said)) || said.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
   const base = s || { name: known, color: nextColor(taken), query: said, dials: { credible: 50, fresh: 60, hard: 50, odd: 30, fun: 50 }, src: ["youtube", "podcasts"], channels: [] };
-  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 80), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, sent: [], log: [], made: Date.now(), last: 0, ...(s ? {} : { typed: 1 }) };
+  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 80), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, sent: [], log: [], made: Date.now(), last: 0 };
 }
 
 // ---------- discovery ----------
@@ -56,14 +57,19 @@ const sig = (f) => JSON.stringify([f.query, f.channels.map((c) => c.id), f.src])
 /** An interest nobody prepared has no channels yet. Ask once, keep the answer in the feed, where its owner can change it. */
 const unsure = new Set(), nearly = new Map();
 async function equip(f) {
-  if (f.channels.length || !f.src.includes("youtube") || !f.query.trim() || Date.now() - (f.asked || 0) < 6 * 36e5) return;
+  if ((f.channels.length && !f.loan) || f.set.channels || !f.src.includes("youtube") || !f.query.trim() || Date.now() - (f.asked || 0) < 6 * 36e5) return;
   const r = await fetch(`/api/discover/channels?q=${encodeURIComponent(f.query)}`);
   if (!r.ok) throw new Error(String(r.status));
   const { channels, by, near } = await r.json();
   if (!channels.length) reached("typed_empty");
-  if (by === "busy" && !channels.length) { unsure.add(f.id); return; }
+  if (by === "busy") {
+    // Nobody was really looked for, so near ones are a loan: used now, asked again next time.
+    unsure.add(f.id); if (near) nearly.set(f.id, near);
+    if (channels.length) edit(f, () => { f.channels = channels.slice(0, 10); f.loan = 1; }, true);
+    return;
+  }
   unsure.delete(f.id); if (near) nearly.set(f.id, near);
-  edit(f, () => { if (!f.channels.length) { f.channels = channels.slice(0, 10); delete f.set.channels; } f.asked = Date.now(); });
+  edit(f, () => { if (channels.length || !f.loan) f.channels = channels.slice(0, 10); delete f.loan; f.asked = Date.now(); }, true);
 }
 async function gather(f) {
   await equip(f).catch(() => { unsure.add(f.id); });
@@ -82,7 +88,7 @@ function load(f) {
   const hit = cache.get(f.id);
   if (hit && hit.k === sig(f) && Date.now() - hit.at < 18e5) return hit.p;
   const entry = { at: Date.now(), k: sig(f) };
-  entry.p = gather(f).then((d) => { entry.k = sig(f); return d; });
+  entry.p = gather(f).then((d) => { entry.k = sig(f); if (unsure.has(f.id)) cache.delete(f.id); return d; });
   cache.set(f.id, entry); entry.p.catch(() => cache.delete(f.id));
   return entry.p;
 }
@@ -90,7 +96,7 @@ function load(f) {
 // ---------- wall ----------
 let filter = "", wallAt = 0;
 const top = `<header class="top"><a class="mark" href="/feeds">tuned.</a>`;
-const tile = (f) => `<button class="tile" data-open="${f.id}" style="${paint(f)};view-transition-name:f-${f.id}"><b>${esc(f.name)}</b><img class="peek" alt="" hidden><span class="n"></span></button>`;
+const tile = (f) => `<button class="tile${/\S{12}/.test(f.name) ? " long" : ""}" data-open="${f.id}" style="${paint(f)};view-transition-name:f-${f.id}"><b>${esc(f.name)}</b><img class="peek" alt="" hidden><span class="n"></span></button>`;
 const newTile = `<button class="tile plain" data-new><b>New interest</b><span class="plus" aria-hidden="true">+</span></button>`;
 const inApp = () => (navigator.userAgent.match(/Instagram|TikTok|musical_ly|FBAN|FBAV|Snapchat|Threads/) || [""])[0].replace(/FBA[NV]/, "Facebook").replace("musical_ly", "TikTok");
 const keepNote = () => `<p class="note">Your feeds live only in ${inApp() ? `${esc(inApp())}’s built-in browser, which may forget them` : "this browser"}. <button data-keep>Get your own link</button> to open them anywhere.</p>`;
@@ -141,7 +147,7 @@ function welcome() {
   };
   const toggle = (n) => { picks = isOn(n) ? picks.filter((p) => !same(p.name, n)) : [make(n, picks), ...picks]; };
   grid.onclick = (e) => { const b = e.target.closest("[data-name]"); if (!b) return; e.stopPropagation(); toggle(b.dataset.name); show(); [...grid.children].find((x) => x.dataset.name === b.dataset.name)?.focus(); };
-  const take = () => { const n = form.n.value.trim(); if (!n) return false; if (!isOn(n)) toggle(n); form.reset(); show(); reached("typed"); return true; };
+  const take = () => { const n = form.n.value.trim(); if (!n) return false; if (!isOn(n)) { toggle(n); typed(picks[0]); } form.reset(); show(); reached("typed"); return true; };
   form.onsubmit = (e) => { e.preventDefault(); take(); };
   // A word still in the box when Start is pressed was meant.
   form.n.oninput = () => { if (form.n.value.trim()) { go.disabled = false; go.textContent = `Start with “${form.n.value.trim().slice(0, 24)}”`; } else show(); };
@@ -166,6 +172,8 @@ async function feedView(f, focus = true) {
   const z = app.querySelector(".zap [aria-current=true]"); if (z) z.parentElement.scrollLeft = z.offsetLeft - (z.parentElement.clientWidth - z.offsetWidth) / 2;
   if (focus) app.querySelector("h2").focus({ preventScroll: true });
   const asking = !f.channels.length && f.src.includes("youtube");
+  // Finding people takes a few seconds the first time an interest is ever typed. Say so rather than look stuck.
+  if (asking) setTimeout(() => { const s = mine === token && !data && app.querySelector(".status"); if (s) s.textContent = `Still looking. You may be the first to ask for ${f.name}, so this can take 20 seconds.`; }, 5000);
   let got;
   try { got = await load(f); } catch {
     if (mine !== token) return;
@@ -192,7 +200,7 @@ function draw(keep = 0) {
   const f = current, box = list(); if (!box || !data) return 0;
   const seen = document.getElementById("seen"); seen.hidden = kind !== "seen"; box.hidden = kind === "seen";
   // Out of sight should not go on talking.
-  if (kind === "seen") playing?.querySelector("iframe")?.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', "https://www.youtube-nocookie.com");
+  for (const p of (kind === "seen" ? box : seen).querySelectorAll("iframe")) p.contentWindow?.postMessage('{"event":"command","func":"pauseVideo","args":""}', "https://www.youtube-nocookie.com");
   if (kind === "seen") { document.getElementById("ask").innerHTML = ""; drawSeen(f, seen); return 0; }
   const live = [...box.children].filter((a) => a.dataset.id && !a.classList.contains("gone") && !a.classList.contains("fly"));
   const fixed = live.slice(0, keep), pin = playing && live.includes(playing) && !fixed.includes(playing) ? playing : null, at = pin ? live.indexOf(pin) : -1;
@@ -228,7 +236,7 @@ function emptyMessage(f) {
   if (kind !== "all" && any) return `<div class="msg"><p><b>Nothing to ${kind === "listen" ? "listen to" : kind} here yet.</b>${offers ? ` ${esc(f.name)} does not look there.` : ""}</p>${offers ? `<div class="row">${offers}</div>` : ""}</div>`;
   return `<p class="msg"><b>You are all caught up.</b> New things arrive as they are published. Another source or channel in Algorithm brings more.</p>`;
 }
-const askForChannel = (f, reading) => `<form class="msg need"><b>Name one channel you like about ${esc(f.name)}.</b><span>${unsure.has(f.id) ? "We could not look for people who make videos about it just now." : "We found nobody who makes videos about it."} One is enough to start${reading ? ", and here is something to read meanwhile" : ""}.</span><div class="row"><input name="u" placeholder="Channel name or link" aria-label="A YouTube channel" autocapitalize="off"><button class="big">Add</button></div><p class="err" role="alert"></p></form>`;
+const askForChannel = (f, reading) => `<form class="msg need"><b>Name one channel you like about ${esc(f.name)}.</b><span>${unsure.has(f.id) ? "We could not look for people who make videos about it just now." : "We found nobody who makes videos about it."} One is enough to start${reading ? ", and here is something to read meanwhile" : ""}.</span>${unsure.has(f.id) ? `<button type="button" class="line" data-again style="justify-self:start">Look again</button>` : ""}<div class="row"><input name="u" placeholder="Channel name or link" aria-label="A YouTube channel" autocapitalize="off"><button class="big">Add</button></div><p class="err" role="alert"></p></form>`;
 function meta(i) {
   const n = i.kind === "video" && i.score ? `${compact(i.score)} views` : i.kind === "paper" ? (i.score ? `cited ${compact(i.score)}×` : "") : i.kind === "code" ? `${compact(i.score)} stars` : i.kind === "discussion" && i.score ? `${compact(i.score)} points` : i.seconds ? `${Math.max(1, Math.round(i.seconds / 60))} min` : "";
   return [i.kind === "video" ? "" : i.source, i.by, n, ago(i.at)].filter(Boolean).map(esc).join(" · ");
@@ -239,9 +247,9 @@ function face(i) {
     : `<a class="sheet-read" data-out href="${esc(i.url)}" target="_blank" rel="noopener noreferrer"><h3 class="t">${esc(i.title)}</h3>${i.text ? `<p>${esc(i.text)}</p>` : ""}</a>`;
 }
 function card({ item: i, why }) {
-  const t = esc(i.title), canSend = current.temp ? state.feeds.length : state.feeds.length > 1;
+  const t = esc(i.title), liked = (current.lessons || []).some((l) => l.d > 0 && !l.x && l.k.startsWith(`${i.id}|`)), canSend = current.temp ? state.feeds.length : state.feeds.length > 1;
   return `<article class="item" data-id="${esc(i.id)}">${face(i)}<p class="by">${meta(i)}</p>${why.length ? `<p class="why">${esc(why.join(", and "))}</p>` : ""}
-  <div class="acts">${canSend ? `<button class="act send" data-send aria-label="Send to another feed: ${t}">Send to…</button>` : ""}<button class="act" data-up aria-pressed="false" aria-label="More like this: ${t}">More</button><button class="act" data-down aria-label="Not here: ${t}">Not here</button><button class="act" data-known aria-label="I know this one: ${t}">Known</button></div></article>`;
+  <div class="acts">${canSend ? `<button class="act send" data-send aria-label="Send to another feed: ${t}">Send to…</button>` : ""}<button class="act${liked ? " on" : ""}" data-up aria-pressed="${liked}" aria-label="More like this: ${t}">More</button><button class="act" data-down aria-label="Not here: ${t}">Not here</button><button class="act" data-known aria-label="I know this one: ${t}">Known</button></div></article>`;
 }
 function drawSeen(f, box) {
   const once = new Set(), rows = f.log.filter((l) => !once.has(l.item.id) && once.add(l.item.id));
@@ -315,9 +323,9 @@ function newDialog() {
   const d = dialog("New interest", `<p class="lead">As narrow as you like. “Carburetors” beats “cars”.</p>
   <form><div class="row"><input name="n" maxlength="60" required autofocus autocomplete="off" list="topics" enterkeyhint="go" placeholder="Carburetors" aria-label="Interest"><button class="big">Create</button></div></form>${suggestions}
   ${some.length ? `<div class="sec"><h4>Or go somewhere new</h4><div class="chips">${some.map((s) => `<button class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join("")}</div></div>` : ""}`);
-  const start = (n) => { const old = state.feeds.find((f) => same(f.name, n)); d.close(); if (old) return open(old.id); const f = make(n); store.add(f); warnIfBlocked(); open(f.id); };
+  const start = (n, own) => { const old = state.feeds.find((f) => same(f.name, n)); d.close(); if (old) return open(old.id); const f = own ? typed(make(n)) : make(n); store.add(f); warnIfBlocked(); open(f.id); };
   d.querySelectorAll("[data-s]").forEach((b) => { b.onclick = () => start(b.dataset.s); });
-  d.querySelector("form").onsubmit = (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; reached("typed"); start(n); };
+  d.querySelector("form").onsubmit = (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; reached("typed"); start(n, true); };
 }
 
 async function addChannel(f, u) {
@@ -354,7 +362,10 @@ function algoDialog(f) {
     if (!ok) return gone();
     reached("steered"); if (current !== f) return;
     // Only new sources need fetching. Anything else rearranges what is here, around a video that is playing.
-    if (["query", "src", "channels"].some((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]))) return void feedView(f);
+    if (["query", "src", "channels"].some((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]))) {
+      if (!playing) return void feedView(f);
+      const t = token; load(f).then((d) => { if (t === token) { data = d; draw(); } }).catch(() => toast("The new source did not answer just now."));
+    }
     app.querySelector("h2").textContent = f.name; document.title = `${f.name} — Tuned`; const z = app.querySelector(".zap [aria-current=true]"); if (z) z.textContent = f.name;
     draw(); (playing || app.querySelector("h2")).scrollIntoView({ block: playing ? "nearest" : "center" });
   };
@@ -440,7 +451,7 @@ document.addEventListener("click", (e) => {
   if ("up" in s) return more(a, b, item);
   if ("down" in s) return putAside(a, item, "Not here", -1);
   if ("known" in s) return putAside(a, item, "Known", 0);
-  if ("back" in s) { edit(f, () => putBack(f, item, -1)); a.remove(); toast(`Back in ${f.name}`); if (!document.getElementById("seen").children.length) draw(); }
+  if ("back" in s) { edit(f, () => putBack(f, item, -1)); const n = a.nextElementSibling || a.previousElementSibling; a.remove(); (n?.querySelector("[data-back]") || app.querySelector("[data-kind=seen]")).focus({ preventScroll: true }); toast(`Back in ${f.name}`); if (!document.getElementById("seen").children.length) draw(); }
 });
 function more(a, b, item) {
   const f = current, undo = b.classList.contains("on");

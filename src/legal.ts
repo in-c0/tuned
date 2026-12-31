@@ -108,7 +108,7 @@ export function privacyPage(): string {
   podcasts your browser asks OpenAlex and Apple directly, with the search phrase only. Thumbnails load
   from the source, and videos play in YouTube's privacy-enhanced player. We count, without identifying you, how many browsers reach a step such as starting a feed or coming back the next day.</p>
   <p><b>If you ask for a link to your feeds</b>, your browser encrypts them and we store the result. The key is in the part of the link that is never sent to us,
-  so we cannot read them; anyone you give the link to can. You can delete that copy from the same place you made it: its content is erased and the link stops working on every device. We delete copies nobody has opened for ${KEEP_DAYS} days. To stop abuse, our hosting provider counts requests per network address for a minute; we do not store addresses.</p>
+  so we cannot read them; anyone you give the link to can. You can delete that copy from the same place you made it: its content is erased and the link stops working on every device. We delete copies nobody has opened for ${KEEP_DAYS} days. To stop abuse, requests are counted per network address: for a minute by our hosting provider, and for the day by us under a scrambled name that cannot be turned back into the address and is deleted the next day.</p>
 
   <h2>How we use it</h2>
   <p>To operate the service, review membership applications, and contact you about your application, membership, or
