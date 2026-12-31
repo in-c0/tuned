@@ -1,0 +1,176 @@
+{
+ "profile": "outcome",
+ "goal": "Build Tuned as an AI-assisted content discovery and curation network",
+ "finish": "Somebody opens a feed in which every item is about its interest, puts out a page of what they chose, and another person copies that feed or follows its picks into their own.",
+ "contract": "contract.json",
+ "target": "in-c0/tuned:public/feeds-app",
+ "count": {
+  "what": "browsers that started a feed (feeds_started, ops/metrics/latest.json)",
+  "run": [
+   "node",
+   "count.mjs"
+  ]
+ },
+ "checks": [
+  {
+   "id": "follow",
+   "kind": "job",
+   "run": [
+    "python3",
+    "checks/follow.py"
+   ]
+  },
+  {
+   "id": "publish",
+   "kind": "job",
+   "run": [
+    "python3",
+    "checks/publish.py"
+   ]
+  },
+  {
+   "id": "relevance",
+   "kind": "job",
+   "run": [
+    "python3",
+    "checks/relevance.py"
+   ]
+  },
+  {
+   "id": "typed-interest",
+   "kind": "job",
+   "run": [
+    "python3",
+    "checks/typed-interest.py"
+   ]
+  },
+  {
+   "id": "first-five-minutes",
+   "kind": "job",
+   "run": [
+    "python3",
+    "checks/first-five-minutes.py"
+   ]
+  },
+  {
+   "id": "isolation",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/isolation.py"
+   ]
+  },
+  {
+   "id": "restore",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/restore.py"
+   ]
+  },
+  {
+   "id": "two-tabs",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/two-tabs.py"
+   ]
+  },
+  {
+   "id": "bad-state",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/bad-state.py"
+   ]
+  },
+  {
+   "id": "privacy",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/privacy.py"
+   ]
+  },
+  {
+   "id": "dials-work",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/dials-work.py"
+   ]
+  },
+  {
+   "id": "not-here-fair",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/not-here-fair.py"
+   ]
+  },
+  {
+   "id": "never-words",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/never-words.py"
+   ]
+  },
+  {
+   "id": "undo",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/undo.py"
+   ]
+  },
+  {
+   "id": "fits",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/fits.py"
+   ]
+  },
+  {
+   "id": "off-topic-hidden",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/off-topic-hidden.py"
+   ]
+  },
+  {
+   "id": "publish-safety",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/publish-safety.py"
+   ]
+  }
+ ],
+ "checks_by": "checks-writer",
+ "frozen": [
+  "count.mjs",
+  "checks/common.py",
+  "checks/typed-interest.py",
+  "checks/first-five-minutes.py",
+  "checks/isolation.py",
+  "checks/restore.py",
+  "checks/two-tabs.py",
+  "checks/bad-state.py",
+  "checks/privacy.py",
+  "checks/dials-work.py",
+  "checks/not-here-fair.py",
+  "checks/never-words.py",
+  "checks/undo.py",
+  "checks/fits.py",
+  "checks/relevance.py",
+  "checks/off-topic-hidden.py",
+  "checks/publish.py",
+  "checks/follow.py",
+  "checks/publish-safety.py",
+  "labels/labels.jsonl",
+  "labels/requests.json"
+ ]
+}

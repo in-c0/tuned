@@ -1,0 +1,1 @@
+The first start (void-log-0.jsonl) was measured against 797e52f, a leftover checkout from the previous loop, not against master 20024c3. It would have credited this loop with nine fixes that were already live. Started again on the right version.
