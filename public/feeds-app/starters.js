@@ -234,7 +234,7 @@ export const STARTERS = [
  {
   "name": "Pottery",
   "query": "pottery ceramics",
-  "color": "#B5653A",
+  "color": "#A85832",
   "src": [
    "youtube",
    "podcasts"

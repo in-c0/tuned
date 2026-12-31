@@ -7,7 +7,7 @@ import schemaSql from "../schema.sql?raw";
 import worker from "../src/index";
 import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
-import { channelsFor, underDailyLimit } from "../src/interest-channels";
+import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
 // @ts-expect-error plain browser module, no types
 import { DIALS, blank, learn, unlearn, forget, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
@@ -149,7 +149,7 @@ describe("an interest somebody typed", () => {
     let calls = 0;
     const AI = { run: async (_m: string, i: any) => (++calls, i.messages[0].content.includes("handle") ? { choices: [{ message: { content: 'Sure: [{"name":"Good Ones","handle":"@wrong-handle"},{"name":"Off","handle":"offtopic"},{"name":"Invented 1"}]' } }] } : { response: [{ n: 0, about: true, credible: 7, challenge: 4, fun: 12 }, { n: 1, about: false }] }) };
     const e = { DB: env.DB as D1Database, AI };
-    expect(await channelsFor("Zymurgical", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model", looked: { named: 9, real: 2, kept: 1, by: "deepseek-v4.1-flash-1214+llama-4-scout-17b-16e-instruct", ms: [expect.any(Number), expect.any(Number), expect.any(Number)] } });
+    expect(await channelsFor("Zymurgical", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model", thin: true, looked: { named: 9, real: 2, kept: 1, by: "deepseek-v4.1-flash-1214+llama-4-scout-17b-16e-instruct", ms: [expect.any(Number), expect.any(Number), expect.any(Number)] } });
     expect(await channelsFor("zymurgical", e)).toMatchObject({ by: "model" }); expect(calls).toBe(4);
     expect(await (env.DB as D1Database).prepare("SELECT traits FROM channel_traits WHERE id = ?").bind(real).first()).toEqual({ traits: "749" });
   });
@@ -159,7 +159,7 @@ describe("an interest somebody typed", () => {
       : new Response(`<feed>${Array.from({ length: 5 }, (_, i) => `<entry><title>T ${i}</title><author><name>${String(u).includes("UULFgggg") ? "Good" : "Bad"}</name></author><published>2099-01-01</published></entry>`).join("")}</feed>`));
     const AI = { run: async (_m: string, i: any) => (i.messages[0].content.includes("handle") ? { response: "[]" } : { response: [{ n: 0, about: true, credible: 5, challenge: 5, fun: 5 }] }) };
     const e = { DB: env.DB as D1Database, AI, YOUTUBE_API_KEY: "k" };
-    expect(await channelsFor("searched for", e)).toEqual({ channels: [{ id: good, name: "Good" }], by: "model", looked: { named: 2, real: 2, kept: 1, by: "youtube-search", ms: [expect.any(Number)] } });
+    expect(await channelsFor("searched for", e)).toEqual({ channels: [{ id: good, name: "Good" }], by: "model", thin: true, looked: { named: 2, real: 2, kept: 1, by: "youtube-search", ms: [expect.any(Number)] } });
     open = false; expect(await channelsFor("searched later", e)).toMatchObject({ channels: [], looked: { not: ["youtube-search: search answered 403"] } });
   });
   it("still answers, and says so, when the first models have been retired", async () => {
@@ -178,6 +178,10 @@ describe("an interest somebody typed", () => {
 });
 
 describe("what one address may do in a day", () => {
+  it("treats a home's IPv6 addresses as one connection", () => {
+    expect(connection("2001:db8:1:2:aaaa::1")).toBe(connection("2001:0db8:0001:0002:bbbb:cccc:dddd:eeee")); expect(connection("2001:db8::1")).toBe("2001:db8:0:0"); expect(connection("2001:db8:1:3::1")).not.toBe(connection("2001:db8:1:2::1"));
+    expect(connection("203.0.113.9")).toBe("203.0.113.9"); expect(connection("::ffff:203.0.113.9")).toBe("::ffff:203.0.113.9"); expect(connection("")).toBe("");
+  });
   it("counts under a name that is not the address, and separately for each address", async () => {
     const db = env.DB as D1Database, r = [];
     for (let i = 0; i < 4; i++) r.push(await underDailyLimit(db, "look:203.0.113.9", 3));
@@ -188,7 +192,7 @@ describe("what one address may do in a day", () => {
     const db = env.DB as D1Database, one = [{ id: "UCeeeeeeeeeeeeeeeeeeeeee", name: "Only One" }];
     const put = (h: number) => db.prepare("INSERT OR REPLACE INTO interest_channels (phrase, channels, made_at) VALUES ('9|thinly', ?, strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").bind(JSON.stringify(one), `-${h} hours`).run();
     let asked = 0; const e = { DB: db, AI: { run: async () => { asked++; throw new Error("down"); } } };
-    await put(2); expect(await channelsFor("thinly", e)).toEqual({ channels: one, by: "model" }); expect(asked).toBe(0);
+    await put(2); expect(await channelsFor("thinly", e)).toEqual({ channels: one, by: "model", thin: true }); expect(asked).toBe(0);
     await put(30); expect(await channelsFor("thinly", e)).toMatchObject({ channels: one, by: "busy" }); expect(asked).toBeGreaterThan(0);
   });
 });

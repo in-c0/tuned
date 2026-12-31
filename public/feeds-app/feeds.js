@@ -29,7 +29,12 @@ const morph = (fn) => {
 };
 const byId = (id) => state.feeds.find((f) => f.id === id);
 /** Aggregate and nameless: which step was reached, once per browser, never which interest or item. */
-function reached(name) { try { const k = `tuned.step.${name}`; if (localStorage.getItem(k)) return; localStorage.setItem(k, "1"); } catch { return; } fetch(`/api/pulse/feeds_${name}`, { method: "POST", keepalive: true }).catch(() => {}); }
+function reached(name) {
+  let ad; try { const k = `tuned.step.${name}`; if (localStorage.getItem(k)) return; localStorage.setItem(k, "1"); ad = localStorage.getItem("tuned.ad"); } catch { return; }
+  for (const n of ad ? [name, `ad_${name}`] : [name]) fetch(`/api/pulse/feeds_${n}`, { method: "POST", keepalive: true }).catch(() => {});
+}
+/** Somebody new, and whether our own ad sent them: the one word in its link, nothing about the person. */
+function arrived() { if (state.feeds.length) return; try { if (new URLSearchParams(location.search).get("src") === "ad" && !localStorage.getItem("tuned.step.arrived")) localStorage.setItem("tuned.ad", "1"); } catch { return; } reached("arrived"); }
 
 let tt;
 function toast(message, undo, stay = undo ? 9000 : 2800) {
@@ -60,7 +65,7 @@ async function equip(f) {
   if ((f.channels.length && !f.loan) || f.set.channels || !f.src.includes("youtube") || !f.query.trim() || Date.now() - (f.asked || 0) < 6 * 36e5) return;
   const r = await fetch(`/api/discover/channels?q=${encodeURIComponent(f.query)}`);
   if (!r.ok) throw new Error(String(r.status));
-  const { channels, by, near } = await r.json();
+  const { channels, by, near, thin } = await r.json();
   if (!channels.length) reached("typed_empty");
   if (by === "busy") {
     // Nobody was really looked for, so near ones are a loan: used now, asked again next time.
@@ -69,7 +74,8 @@ async function equip(f) {
     return;
   }
   unsure.delete(f.id); if (near) nearly.set(f.id, near);
-  edit(f, () => { if (channels.length || !f.loan) f.channels = channels.slice(0, 10); delete f.loan; f.asked = Date.now(); }, true);
+  // Too few to stand for good: kept as a loan, and asked for again another day.
+  edit(f, () => { if (channels.length || !f.loan) f.channels = channels.slice(0, 10); if (thin && channels.length) f.loan = 1; else delete f.loan; f.asked = Date.now(); }, true);
 }
 async function gather(f) {
   await equip(f).catch(() => { unsure.add(f.id); });
@@ -182,7 +188,7 @@ async function feedView(f, focus = true) {
   }
   if (mine !== token) return;
   data = got; list().innerHTML = ""; list().removeAttribute("aria-busy");
-  app.querySelector(".status").innerHTML = nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
+  app.querySelector(".status").innerHTML = nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : f.loan && f.asked && f.channels.length ? `We found only ${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"} for this, so some videos may be near it rather than about it. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
   draw();
   const day = Math.floor(Date.now() / 864e5), front = [...list().children].slice(0, 10).map((a) => a.dataset.id);
   edit(f, () => {
@@ -500,7 +506,7 @@ store.whenDeleted(() => { toast("The online copy was deleted. Your feeds stay in
 const meet = () => store.sync().then((changed) => changed && refreshed()).catch(() => {});
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { meet(); countReturn(); } else if (store.isKept()) store.push().catch(() => {}); });
 
-route(); meet();
+arrived(); route(); meet();
 if (state.feeds.length) navigator.storage?.persist?.().catch(() => {});
 /** A phone keeps a tab for days, so coming back is noticed whenever the page comes to the front. */
 function countReturn() {

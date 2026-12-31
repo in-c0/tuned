@@ -524,6 +524,9 @@ const PULSE_COUNTERS = new Set([
   "feeds_back_week1",
   "feeds_typed_played",
   "feeds_typed_empty",
+  // New browsers, and the same steps again for those an ad of ours sent (/feeds?src=ad).
+  "feeds_arrived",
+  "feeds_ad_arrived", "feeds_ad_typed", "feeds_ad_started", "feeds_ad_played", "feeds_ad_typed_played", "feeds_ad_steered", "feeds_ad_back_day1", "feeds_ad_back_week1", "feeds_ad_back_day7", "feeds_ad_typed_empty",
   "application_start",
   "follow_open",
   "feed_render",

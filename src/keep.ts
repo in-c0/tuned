@@ -6,7 +6,7 @@
 // that key (AES-GCM) and leaves the result here under an id derived from the key. So this table holds
 // blobs nobody at Tuned can read, under names nobody can guess, for whoever holds the link.
 import { Hono } from "hono";
-import { underDailyLimit } from "./interest-channels";
+import { connection, underDailyLimit } from "./interest-channels";
 import { count } from "./metrics";
 
 type Env = { Bindings: { DB: D1Database; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };
@@ -60,8 +60,8 @@ keep.put("/:id", async (c) => {
   const weigh = () => db.prepare("UPDATE kept_total SET chars = chars + ?").bind(more).run();
   if (rev === 0 && !there) {
     // Counted in memory by Cloudflare and never written down by us.
-    if (c.env.PER_ADDRESS && !(await c.env.PER_ADDRESS.limit({ key: `keep:${c.req.header("cf-connecting-ip") ?? ""}` })).success) return c.json({ error: "busy" }, 429);
-    const address = c.req.header("cf-connecting-ip");
+    if (c.env.PER_ADDRESS && !(await c.env.PER_ADDRESS.limit({ key: `keep:${connection(c.req.header("cf-connecting-ip") ?? "")}` })).success) return c.json({ error: "busy" }, 429);
+    const address = connection(c.req.header("cf-connecting-ip") ?? "");
     if (address && !(await underDailyLimit(db, `keep:${address}`, MAX_NEW_PER_ADDRESS))) return c.json({ error: "busy" }, 429);
     const today = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(blob)), 0) AS size FROM kept_feeds WHERE made_on = date('now')").first<{ n: number; size: number }>();
     if ((today?.n ?? 0) >= MAX_NEW_PER_DAY || (today?.size ?? 0) >= MAX_NEW_CHARS_PER_DAY) return c.json({ error: "busy" }, 503);

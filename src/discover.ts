@@ -16,7 +16,7 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { count, isBot } from "./metrics";
 import { traitsOf } from "./catalog";
-import { channelsFor, rememberedTraits } from "./interest-channels";
+import { channelsFor, connection, rememberedTraits } from "./interest-channels";
 import type { AiRunner } from "./context";
 
 export type Found = {
@@ -210,7 +210,7 @@ discover.get("/channels", async (c) => {
   track(c, count(c.env.DB, `discover_interest${bot(c)}`));
   const q = cleanQuery(c.req.query("q"));
   if (q.length < 2) return c.json({ error: "q required" }, 400);
-  const found = await channelsFor(q, c.env, c.req.header("cf-connecting-ip") ?? "", (name) => track(c, count(c.env.DB, name)));
+  const found = await channelsFor(q, c.env, connection(c.req.header("cf-connecting-ip") ?? ""), (name) => track(c, count(c.env.DB, name)));
   const res = c.json(found);
   res.headers.set("cache-control", found.by === "list" || found.by === "model" ? "public, max-age=3600" : "no-store");
   return res;
