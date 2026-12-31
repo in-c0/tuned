@@ -654,7 +654,7 @@ jobs:
           # Removing a claim must not become removing the sentence: the snippet still has to say
           # what this page is, or the front door unfurls as a brand name and nothing else.
           case "$landing_meta" in
-            *"watching, reading and listening to"*) : ;;
+            *"AI-assisted content discovery and curation network"*"reading, watching and listening to"*) : ;;
             *) echo "::error::/ no longer describes what the page is: ${landing_meta}"; exit 1 ;;
           esac
           echo "  / — search snippet states what the page is and asserts no currency"
@@ -1416,7 +1416,236 @@ jobs:
           locs=$(grep -o '<loc>[^<]*</loc>' /tmp/sitemap.xml | sed 's/<[^>]*>//g')
           feeds=$(printf '%s\n' "$locs" \
             | { grep -E '^https://justtuned\.com/[a-z0-9-]+$' || true; } \
-            | { grep -vE '/(terms|privacy)$' || true; } \
+            | { grep -vE '/(terms|privacy|feeds) || true; } \
+            | sed 's|^https://justtuned\.com||' | sort -u)
+          find_page=$(printf '%s\n' "$locs" \
+            | { grep -E '^https://justtuned\.com/[a-z0-9-]+/[0-9]+$' || true; } \
+            | sed -n '1s|^https://justtuned\.com||p')
+          n_feeds=$(printf '%s\n' "$feeds" | { grep -c . || true; })
+          [ "$n_feeds" -ge 2 ] || { echo "::error::sitemap advertises ${n_feeds} feed(s); this check needs at least two to mean anything"; exit 1; }
+          [ -n "$find_page" ] || { echo "::error::no find page in the sitemap to grade"; exit 1; }
+
+          # Each page must offer every OTHER advertised feed, and never itself.
+          checked=0
+          for page in $feeds $find_page; do
+            own="/$(printf '%s' "$page" | cut -d/ -f2)"
+            code=$(scripts/prod-http.sh get "${BASE}${page}" /tmp/of.html 'text/html')
+            [ "$code" = "200" ] || { echo "::error::${page} returned HTTP $code"; exit 1; }
+            grep -q 'class="other-feeds"' /tmp/of.html \
+              || { echo "::error::${page} carries no other-feeds block — an arrival here can reach no other attention on this service. Roll back."; exit 1; }
+            block=$(sed -n 's/.*<div class="other-feeds">\(.*\)/\1/p' /tmp/of.html | head -1)
+            [ -n "$block" ] || block=$(tr -d '\n' < /tmp/of.html | sed 's|.*<div class="other-feeds">||')
+            for feed in $feeds; do
+              if [ "$feed" = "$own" ]; then
+                printf '%s' "$block" | grep -q "href=\"${feed}\"" \
+                  && { echo "::error::${page} offers its own feed ${feed} in its other-feeds block"; exit 1; }
+                continue
+              fi
+              printf '%s' "$block" | grep -q "href=\"${feed}\"" \
+                || { echo "::error::${page} does not offer ${feed}. A visitor who landed here cannot reach it. Roll back."; exit 1; }
+            done
+            # The age is what makes the offer a choice rather than a list of names (L-109).
+            printf '%s' "$block" | grep -qE 'last published (today|yesterday|[0-9]+ days ago)|nothing published yet' \
+              || { echo "::error::${page}'s other-feeds block states no age for any feed — the visitor is choosing between names with nothing to choose by"; exit 1; }
+            checked=$((checked + 1))
+          done
+
+          # The machine half, on the same split as the 404 step: a feed client asked for XML.
+          first_feed=$(printf '%s\n' "$feeds" | head -1)
+          code=$(scripts/prod-http.sh get "${BASE}${first_feed}/rss.xml" /tmp/of.xml 'application/rss+xml')
+          [ "$code" = "200" ] || { echo "::error::${first_feed}/rss.xml returned HTTP $code"; exit 1; }
+          grep -q 'other-feeds' /tmp/of.xml \
+            && { echo "::error::${first_feed}/rss.xml carries the other-feeds block — RSS has no element for one"; exit 1; }
+
+          echo "${checked} page(s) graded across ${n_feeds} advertised feed(s); each offers every other feed with its age; ${first_feed}/rss.xml unchanged"
+          echo "Feed-to-feed discovery: ${checked} page(s) each offer the other ${n_feeds} feed(s) with a stated age" >> "$GITHUB_STEP_SUMMARY"
+
+      # The referrer discriminator, graded on the one property production can break.
+      #
+      # `item_view_referred` and `item_view_search` label a find-page arrival from the `Referer`
+      # header, and the counters themselves are not readable here: this job deliberately holds no
+      # metrics key and asserts a few steps above that /api/metrics refuses it. What IS only
+      # checkable here is the half the unit suite cannot see — the suite builds the Request itself,
+      # so it can never discover that the edge stripped, rewrote or acted on the header, or that a
+      # classifier started varying the document it classifies.
+      #
+      # So the assertion is the property, not the count: a referred request must be answered the
+      # same way as an unreferred one. `classify and never refuse` is stated on every other
+      # discriminator in src/index.ts, and this is the one that reads a header a search engine sets
+      # — a find page that served a different document, or any non-200, to a visitor arriving from
+      # Google would be a rollback, and it is exactly the surface search indexes.
+      #
+      # WHAT "THE SAME" MAY MEAN HERE, ESTABLISHED THE HARD WAY. The first version of this step
+      # compared whole-document sha256 and went red on its own deploy
+      # (36276980286): referred 4e63f912, unreferred fbb61497 **and** 8b995bd2 — the two
+      # UNREFERRED reads differed from each other, three seconds apart, on a commit whose entire
+      # runtime diff was a pure function and two counter-name strings. No code path can make two
+      # identical requests differ, so the claim was false rather than the deploy faulty: **an HTML
+      # body served from this zone is not byte-stable across requests.** L-115 again, and this time
+      # in a check written the same hour — a comparison can be exact locally because of a fact about
+      # the SERVER that production does not hold.
+      #
+      # The subject is therefore Tuned's own markup, taken as the document with every
+      # `<script>…</script>` removed. Cloudflare's per-response injections are script elements and
+      # this service's own inline script is byte-identical on every request, so stripping all of
+      # them removes the volatility and none of the content under test. The stripped comparison is
+      # run BOTH ways, which is what keeps it honest: unreferred-vs-unreferred must also match, so
+      # a page that became unstable for some reason other than a referrer is reported as exactly
+      # that and never as a referrer defect.
+      #
+      # Three fetches, not two, and the order is the point: unreferred, referred, unreferred. The
+      # page states a feed's age in whole days, so a run straddling a day boundary can legitimately
+      # change the body between the first and third fetch. Requiring the referred body to match
+      # EITHER unreferred sibling passes that case and still fails the only case under test.
+      #
+      # Sizes and script counts are reported on every run, and no response body is ever printed —
+      # scripts/prod-http.sh's contract. A difference is localised by the offset of the first
+      # differing byte, which says where to look without emitting what is there.
+      - name: A find page answers a visitor arriving from search exactly as it answers anyone else
+        env:
+          BASE: ${{ steps.vantage.outputs.base }}
+        run: |
+          set -euo pipefail
+          finds=$(grep -o '<loc>[^<]*</loc>' /tmp/sitemap.xml \
+            | sed 's/<[^>]*>//g' \
+            | { grep -E '^https://justtuned\.com/[a-z0-9-]+/[0-9]+$' || true; })
+          [ -n "$finds" ] || { echo "::error::no find page in the sitemap to grade the referrer discriminator on"; exit 1; }
+          # The page is drawn from a handle the SITEMAP shows has at least two public finds, and
+          # that is what makes the sibling assertion below sound rather than flaky: a find page on
+          # a one-item feed renders no `more-finds` block at all and is right not to, so asserting
+          # the block on an arbitrary find would fail on a fact about the feed instead of on a
+          # defect. Derived from the document already fetched — no extra request.
+          multi=$(printf '%s\n' "$finds" \
+            | sed -E 's#^https://justtuned\.com/([a-z0-9-]+)/[0-9]+$#\1#' \
+            | sort | uniq -c | awk '$1 >= 2 { print $2; exit }')
+          [ -n "$multi" ] \
+            || { echo "::error::no feed in the sitemap carries two public finds, so the sibling block cannot be graded on any page here"; exit 1; }
+          find_url=$(printf '%s\n' "$finds" | { grep -E "^https://justtuned\.com/${multi}/[0-9]+$" || true; } | sed -n '1p')
+          [ -n "$find_url" ] || { echo "::error::could not pick a find page for @${multi}"; exit 1; }
+          path="${find_url#https://justtuned.com}"
+
+          code=$(scripts/prod-http.sh get "${BASE}${path}" /tmp/ref-before.html 'text/html')
+          [ "$code" = "200" ] || { echo "::error::${path} returned HTTP $code with no Referer"; exit 1; }
+
+          # The referred request. A real search host, so `item_view_search_bot` is the name it
+          # writes — the first-party user-agent keeps every increment out of the human series.
+          ctype=$(REFERER='https://www.google.com/' scripts/prod-http.sh headers "${BASE}${path}" /tmp/ref.head 'text/html')
+          code=$(REFERER='https://www.google.com/' scripts/prod-http.sh get "${BASE}${path}" /tmp/ref.html 'text/html')
+          [ "$code" = "200" ] || {
+            echo "::error::${path} returned HTTP $code to a request carrying Referer: https://www.google.com/ — the find page is refusing the arrivals search sends it. Roll back."
+            exit 1
+          }
+          [ "$ctype" = "200" ] || { echo "::error::${path} header request with a Referer returned HTTP $ctype"; exit 1; }
+          grep -qi '^content-type: *text/html' /tmp/ref.head \
+            || { echo "::error::${path} is not served as text/html to a referred visitor"; exit 1; }
+
+          code=$(scripts/prod-http.sh get "${BASE}${path}" /tmp/ref-after.html 'text/html')
+          [ "$code" = "200" ] || { echo "::error::${path} returned HTTP $code on the second unreferred read"; exit 1; }
+
+          # Tuned's own markup: the document minus every script element.
+          for f in ref-before ref ref-after; do
+            perl -0777 -pe 's{<script\b.*?</script>}{}gsi' "/tmp/${f}.html" > "/tmp/${f}.stripped"
+          done
+          sum () { sha256sum < "$1" | cut -d' ' -f1; }
+          ref=$(sum /tmp/ref.stripped); before=$(sum /tmp/ref-before.stripped); after=$(sum /tmp/ref-after.stripped)
+
+          # Reported every run, red or green: the raw sizes and script counts are the record of how
+          # volatile the delivered document is, and the only way a later run can see it move.
+          report=""
+          for f in ref-before ref ref-after; do
+            report="${report}${f}=$(wc -c < "/tmp/${f}.html")/$(wc -c < "/tmp/${f}.stripped")B,$({ grep -oi '<script' "/tmp/${f}.html" || true; } | wc -l | tr -d ' ')s "
+          done
+          echo "sizes raw/stripped and script counts: ${report}"
+
+          # GNU cmp says "char N" and BSD cmp says "byte N"; both are a 1-based byte offset, and
+          # matching only one of them is how the first draft of this printed an empty string where
+          # the diagnosis was supposed to be.
+          localise () {
+            cmp "$1" "$2" 2>&1 | sed -n '1s/.*\(char\|byte\) \([0-9]*\).*/first difference at byte \2/p' || true
+          }
+
+          if [ "$before" != "$after" ]; then
+            echo "::error::${path} served two DIFFERENT documents to two identical unreferred requests (${before:0:12} then ${after:0:12}), with scripts already stripped. This is not a referrer defect and this step cannot grade one until it is understood. $(localise /tmp/ref-before.stripped /tmp/ref-after.stripped)"
+            exit 1
+          fi
+          if [ "$ref" != "$before" ]; then
+            echo "::error::${path} serves a DIFFERENT document to a visitor arriving from a search engine (referred ${ref:0:12}, unreferred ${before:0:12}, scripts stripped, unreferred pair stable). A discriminator must label and never change the page. Roll back. $(localise /tmp/ref-before.stripped /tmp/ref.stripped)"
+            exit 1
+          fi
+
+          # And the page is still the page: a document that became identical by becoming empty
+          # would satisfy the comparison above and nothing else.
+          grep -q 'rel="canonical"' /tmp/ref.stripped \
+            || { echo "::error::${path} served no canonical to a referred visitor"; exit 1; }
+          grep -q 'id="follow-btn"' /tmp/ref.stripped \
+            || { echo "::error::${path} served no follow affordance to a referred visitor"; exit 1; }
+          # `|| true` on every counting grep, and it is not cosmetic: with `set -o pipefail` a
+          # grep that matches nothing fails the whole assignment and kills the step before it can
+          # say what it found. The first draft of this step died exactly there, silently, with a
+          # bare exit 1 and no message — which is the one failure mode a rollback trigger may not
+          # have, because "the guard crashed" and "the site regressed" then look identical.
+          # A sibling find and a directory feed share the `card-link` class and are told apart by
+          # WHERE THEY POINT — a find is `/handle/id`, a feed is `/handle`. That is L-115's rule
+          # about naming the population rather than the selector, and until this run neither count
+          # obeyed it on this page class:
+          #
+          #   `n_cards` counted `class="card-permalink"`, which only the FEED page's cards carry.
+          #   `siblingCard` has never emitted it (src/pages.ts), so the number could not exceed 0
+          #   here whatever the page held — a reported zero that was a property of the selector.
+          #
+          #   `n_feeds` counted every site-relative `.card-link`, so each sibling was counted a
+          #   second time as a feed, and the `-ge 1` guard below — written to catch a directory
+          #   block that renders its heading with nothing in it — was satisfied by the siblings
+          #   alone and could not fail while any sibling existed.
+          #
+          # Run 210 published the pair as "0 sibling find(s), 8 other feed(s)" for a page carrying
+          # four siblings and four feeds; 4 + 4 is where the 8 came from. Both selectors are now
+          # anchored on the href's shape, and test/find-inbound.test.ts pins the two populations
+          # against really-rendered markup so the discrimination is checkable in this repository.
+          n_cards=$({ grep -oE 'class="card-link" href="/[A-Za-z0-9_.-]+/[0-9]+"' /tmp/ref.stripped || true; } | wc -l | tr -d ' ')
+          n_feeds=$({ grep -oE 'class="card-link" href="/[A-Za-z0-9_.-]+"' /tmp/ref.stripped || true; } | wc -l | tr -d ' ')
+
+          # The anti-orphan edge, asserted rather than merely reported. `more` is what stops every
+          # sitemap find from being a page a crawler can reach and not leave (src/index.ts), and it
+          # is the only route from the page search actually sends arrivals to into the rest of this
+          # feed. `$multi` was chosen above precisely so a sibling must exist here.
+          grep -q 'class="more-finds"' /tmp/ref.stripped \
+            || { echo "::error::${path} served no more-finds block to a referred visitor, though @${multi} has at least two public finds in the sitemap — the arrival search sends us can reach this find and no other. Roll back."; exit 1; }
+          [ "$n_cards" -ge 1 ] \
+            || { echo "::error::${path} carries a more-finds heading with no sibling find in it. Roll back."; exit 1; }
+
+          grep -q 'class="other-feeds"' /tmp/ref.stripped \
+            || { echo "::error::${path} served no other-feeds block to a referred visitor — the arrival search sends us would be sealed in one feed. Roll back."; exit 1; }
+          [ "$n_feeds" -ge 1 ] \
+            || { echo "::error::${path} carries an other-feeds heading with no feed in it. Roll back."; exit 1; }
+
+          echo "${path}: HTTP 200 text/html to a Referer from www.google.com; Tuned's own markup identical to the unreferred document (${ref:0:12}), ${n_cards} sibling find(s), ${n_feeds} other feed(s)"
+          echo "Referrer discriminator: \`${path}\` answers a search arrival identically in Tuned's own markup (\`${ref:0:12}\`, ${n_feeds} other feed(s))" >> "$GITHUB_STEP_SUMMARY"
+
+      # Last, and deliberately able to fail a job in which every check above passed.
+      #
+      # When the zone is challenging clients, everything above has been read from the Worker's
+      # own origin: it proves the code is deployed and behaving, and it proves nothing at all
+      # about whether a visitor can reach the site. Those are different claims and this job
+      # settles the second one. A green run must continue to mean "the public can use Tuned".
+      - name: Public availability
+        if: always() && steps.vantage.outputs.zone_blocked == 'true'
+        env:
+          ZONE_STATUS: ${{ steps.vantage.outputs.zone_status }}
+          ZONE_RAY: ${{ steps.vantage.outputs.zone_ray }}
+          VANTAGE: ${{ steps.vantage.outputs.vantage }}
+        run: |
+          set -uo pipefail
+          echo "::error::justtuned.com is not serving (HTTP ${ZONE_STATUS}, cf-ray ${ZONE_RAY}). Checks above ran from the Worker origin (vantage=${VANTAGE}) and describe the code, not public availability."
+          {
+            echo "### Public availability: DOWN"
+            echo ""
+            echo "- \`justtuned.com/api/version\` → HTTP \`${ZONE_STATUS}\`, cf-ray \`${ZONE_RAY}\`"
+            echo "- Checks above read from vantage \`${VANTAGE}\` — Worker health, not site reachability."
+            echo "- Owner action: Cloudflare → justtuned.com → Security → Events, filter that Ray ID."
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit 1
+ || true; } \
             | sed 's|^https://justtuned\.com||' | sort -u)
           find_page=$(printf '%s\n' "$locs" \
             | { grep -E '^https://justtuned\.com/[a-z0-9-]+/[0-9]+$' || true; } \
