@@ -1197,6 +1197,8 @@ export const traitsOf = (id: string) => TRAITS.get(id);
 
 const plain = (s: string) => s.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}&' ]/gu, " ").replace(/\s+/g, " ").trim();
 const single = (s: string) => s.split(" ").map((w) => (w.length > 3 && /[^sui]s$/.test(w) ? w.slice(0, -1) : w)).join(" ");
+// Too broad to stand for a longer phrase on their own: "pc building" is not architecture.
+const BROAD = new Set("building training engineering design technology science art history game music language business health animal repair making playing baking cooking writing reading".split(" "));
 const FILLER = new Set("a an the of for and in to on with my how about from".split(" "));
 const SAME = new Map<string, number>(), NEAR = new Map<string, number>();
 const put = (m: Map<string, number>, s: string, i: number) => { const k = single(plain(s)); if (!m.has(k)) m.set(k, i); };
@@ -1205,7 +1207,7 @@ INTERESTS.forEach(([, also, parts], i) => { also.forEach((a) => { put(SAME, a, i
 
 /** The listed channels for a phrase. `exact` when the phrase is an interest here; otherwise the
  *  nearest one that makes up at least half of what was typed ("vintage carburetors"). */
-export function lookup(phrase: string): { exact: boolean; channels: { id: string; name: string }[] } {
+export function lookup(phrase: string): { exact: boolean; name?: string; channels: { id: string; name: string }[] } {
   const p = single(plain(phrase)), give = (i: number) => INTERESTS[i][3].map((c) => ({ id: CHANNELS[c][0], name: CHANNELS[c][1] }));
   const hit = SAME.get(p);
   if (hit !== undefined) return { exact: true, channels: give(hit) };
@@ -1213,10 +1215,10 @@ export function lookup(phrase: string): { exact: boolean; channels: { id: string
   let best = -1, rank = 0;
   for (const [k, i] of NEAR) {
     const at = ` ${p} `.indexOf(` ${k} `);
-    if (at < 0) continue;
+    if (at < 0 || BROAD.has(k)) continue;
     const share = k.split(" ").length / words.length;
     // Longer matches first, then the later one: English puts the subject last.
     if (share >= 0.5 && share * 1000 + at > rank) { rank = share * 1000 + at; best = i; }
   }
-  return { exact: false, channels: best < 0 ? [] : give(best) };
+  return best < 0 ? { exact: false, channels: [] } : { exact: false, name: INTERESTS[best][0], channels: give(best) };
 }

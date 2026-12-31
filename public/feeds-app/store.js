@@ -2,12 +2,16 @@
 //
 // Everything that reaches the page passes through clean(): storage can be cut short, edited by hand
 // or written by an older version, and one damaged feed must not cost anybody the others.
-import { DIALS, blank } from "./rank.js";
+import { DIALS, blank, taught } from "./rank.js";
 
 export const KEY = "tuned.feeds.v1";
 const KEEP = "tuned.keep.v1";
 export const SOURCE_IDS = ["youtube", "shorts", "papers", "podcasts", "code", "discussions"];
-const MAX_LOG = 300, MAX_DONE = 4000;
+/** A feed learns from its last MAX_LESSONS lessons. */
+const MAX_LOG = 300, MAX_DONE = 4000, MAX_LESSONS = 500;
+const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", ...DIALS.map(([k]) => `dial:${k}`)];
+const readSetting = (f, k) => (k.startsWith("dial:") ? f.dials[k.slice(5)] : f[k]);
+const writeSetting = (f, k, v) => { if (k.startsWith("dial:")) f.dials[k.slice(5)] = v; else f[k] = v; };
 
 const obj = (x) => (x && typeof x === "object" && !Array.isArray(x) ? x : {});
 const list = (x) => (Array.isArray(x) ? x : []);
@@ -25,22 +29,36 @@ export function cleanItem(i) {
   if (!text(o.id, 200) || !text(o.title, 400) || !url.startsWith("https://")) return null;
   const t = /^\d{3}$/.test(o.t) ? { t: o.t } : {};
   return { id: text(o.id, 200), kind: ["video", "paper", "code", "podcast", "discussion"].includes(o.kind) ? o.kind : "discussion", source: text(o.source, 80), title: text(o.title, 400), url, by: text(o.by, 200), text: text(o.text, 400),
-    thumb: text(o.thumb, 400).startsWith("https://") ? text(o.thumb, 400) : "", at: Number.isNaN(Date.parse(o.at)) ? "" : text(o.at, 40), score: +o.score || 0, seconds: +o.seconds || 0, ...t, ...(o.sent ? { sent: text(o.sent, 80) } : {}) };
+    thumb: text(o.thumb, 400).startsWith("https://") ? text(o.thumb, 400) : "", at: Number.isNaN(Date.parse(o.at)) ? "" : text(o.at, 40), score: +o.score || 0, seconds: +o.seconds || 0, ...t, ...(o.sent ? { sent: text(o.sent, 80), sentAt: time(o.sentAt) || 1 } : {}) };
+}
+/** One thing its owner told a feed: more or less of an item (d), or forget a word or maker (f). Lessons are
+ *  only ever added or taken back (x), so two devices that both teach can simply be united. */
+function cleanLesson(l) {
+  const o = obj(l), w = list(o.w).filter((x) => typeof x === "string").map((x) => x.slice(0, 60)).slice(0, 12);
+  if (!text(o.k, 260)) return null;
+  const base = { k: text(o.k, 260), at: time(o.at) || 1, w, b: text(o.b, 200), ...(o.x ? { x: 1 } : {}) };
+  if (o.set) return { ...base, set: { terms: numbers(obj(o.set).terms, 3), by: numbers(obj(o.set).by, 3) } };
+  if (o.f === "terms" || o.f === "by") return { ...base, f: o.f };
+  return Number.isFinite(o.d) ? { ...base, d: Math.max(-1, Math.min(1, o.d)) } : null;
 }
 export function cleanFeed(f) {
   const o = obj(f), name = text(o.name, 60).trim();
   if (!name || !/^[\w-]{4,40}$/.test(o.id)) return null;
   const p = obj(o.profile), dials = {};
   for (const [k] of DIALS) { const v = obj(o.dials)[k]; dials[k] = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 50; }
-  const done = Object.entries(numbers(p.done, 1e14)).sort((a, b) => b[1] - a[1]).slice(0, MAX_DONE);
+  const done = Object.entries(numbers(p.done, 1e14)).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, MAX_DONE);
+  const lessons = list(o.lessons).map(cleanLesson).filter(Boolean).slice(-MAX_LESSONS), terms = numbers(p.terms, 3), by = numbers(p.by, 3);
+  // Written before lessons were kept, or by hand: what it knows becomes its first lesson.
+  if (!lessons.length && Object.keys({ ...terms, ...by }).length) lessons.push({ k: "before", at: 1, w: [], b: "", set: { terms, by } });
+  const shown = {}; for (const [k, v] of Object.entries(obj(p.shown))) if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && k !== "__proto__") shown[k] = v;
+  const channels = list(o.channels).filter((c, i, all) => /^UC[\w-]{22}$/.test(c?.id) && all.findIndex((x) => x?.id === c.id) === i).slice(0, 12).map((c) => ({ id: c.id, name: text(c.name, 80) || "YouTube channel" }));
   return {
     id: o.id, name, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#F2B705", query: text(o.query, 80), more: text(o.more, 200), less: text(o.less, 200), dials,
-    src: SOURCE_IDS.filter((s) => list(o.src).includes(s)),
-    channels: list(o.channels).filter((c, i, all) => /^UC[\w-]{22}$/.test(c?.id) && all.findIndex((x) => x?.id === c.id) === i).slice(0, 12).map((c) => ({ id: c.id, name: text(c.name, 80) || "YouTube channel" })),
-    profile: { ...blank(), terms: numbers(p.terms, 3), by: numbers(p.by, 3), done: Object.fromEntries(done), shown: obj(p.shown) },
-    sent: list(o.sent).map(cleanItem).filter(Boolean).slice(0, 50),
+    src: SOURCE_IDS.filter((s) => list(o.src).includes(s)), channels, set: numbers(o.set, 1e14), lessons,
+    profile: { ...taught(lessons), done: Object.fromEntries(done), back: numbers(p.back, 1e14), shown },
+    sent: list(o.sent).map(cleanItem).filter((i) => i?.sent).slice(0, 50),
     log: list(o.log).map((l) => { const item = cleanItem(l?.item); return item && { item, did: text(l.did, 90), at: time(l.at) }; }).filter(Boolean).slice(0, MAX_LOG),
-    made: time(o.made), last: time(o.last), u: time(o.u) || 1, ...(o.asked ? { asked: time(o.asked) } : {}),
+    made: time(o.made), last: time(o.last), ...(o.asked ? { asked: time(o.asked) } : {}), ...(o.typed ? { typed: 1 } : {}),
   };
 }
 export function cleanState(s) {
@@ -48,35 +66,50 @@ export function cleanState(s) {
   return { feeds: list(o.feeds).map(cleanFeed).filter((f) => f && !seen.has(f.id) && seen.add(f.id)), gone: numbers(o.gone, 1e14) };
 }
 
-/** Bring `other` into `state` in place, so the feed on screen stays the same object. The later edit of a
- *  feed wins and a deleted feed stays deleted. `base` says which version of each feed both sides last
- *  agreed on: when this side has not touched a feed since, the other side's is simply the new one;
- *  when both have, what either side handled or watched is kept. */
-export function mergeInto(state, other, base = null) {
-  for (const [id, t] of Object.entries(other.gone)) state.gone[id] = Math.max(state.gone[id] || 0, t);
-  for (const theirs of other.feeds) {
-    const mine = state.feeds.find((f) => f.id === theirs.id);
-    if (!mine) { state.feeds.push(theirs); continue; }
-    if (mine.u === theirs.u) continue;
-    const [newer, older] = theirs.u > mine.u ? [theirs, mine] : [mine, theirs];
-    if (!base || base[mine.id] === older.u) { if (newer === theirs) replace(mine, theirs); continue; }
-    const had = new Set(newer.log.map((l) => l.item.id + l.at));
-    const log = [...newer.log, ...older.log.filter((l) => !had.has(l.item.id + l.at))].sort((x, y) => y.at - x.at).slice(0, MAX_LOG);
-    replace(mine, { ...newer, u: Math.max(mine.u, theirs.u) + 1, log, profile: { ...newer.profile, done: { ...older.profile.done, ...newer.profile.done } } });
+const later = (a, b) => Math.max(a, b);
+const unite = (a, b, pick) => { const out = { ...b }; for (const [k, v] of Object.entries(a)) out[k] = k in out ? pick(v, out[k]) : v; return out; };
+/** One feed as two places know it, made into one. The order does not matter, and neither does how often:
+ *  each setting is whichever was changed last, lessons and history are united, and something put back
+ *  (`back`) beats having been handled before that. */
+function mergeFeed(mine, theirs) {
+  for (const k of SETTINGS) {
+    const a = mine.set[k] || 0, b = theirs.set[k] || 0, x = readSetting(mine, k), y = readSetting(theirs, k);
+    if (b > a || (b === a && JSON.stringify(y) > JSON.stringify(x))) { writeSetting(mine, k, structuredClone(y)); if (b) mine.set[k] = b; }
   }
+  const lessons = new Map(mine.lessons.map((l) => [l.k, l]));
+  for (const l of theirs.lessons) { const m = lessons.get(l.k); if (!m) lessons.set(l.k, l); else if (l.x) lessons.set(l.k, { ...m, x: 1 }); }
+  mine.lessons = [...lessons.values()].sort((a, b) => a.at - b.at || (a.k < b.k ? -1 : 1)).slice(-MAX_LESSONS);
+  const done = unite(mine.profile.done, theirs.profile.done, later), back = unite(mine.profile.back, theirs.profile.back, later);
+  for (const [id, t] of Object.entries(back)) { if (done[id] > t) delete back[id]; else delete done[id]; }
+  const shown = unite(mine.profile.shown, theirs.profile.shown, (a, b) => (a[0] > b[0] || (a[0] === b[0] && a[1] >= b[1]) ? a : b));
+  mine.profile = { ...taught(mine.lessons), done, back, shown };
+  const log = new Map(); for (const l of [...mine.log, ...theirs.log]) { const m = log.get(l.item.id); if (!m || l.at > m.at) log.set(l.item.id, l); }
+  mine.log = [...log.values()].filter((l) => !(back[l.item.id] >= l.at)).sort((a, b) => b.at - a.at || (a.item.id < b.item.id ? -1 : 1)).slice(0, MAX_LOG);
+  const sent = new Map(); for (const i of [...mine.sent, ...theirs.sent]) { const m = sent.get(i.id); if (!m || i.sentAt > m.sentAt) sent.set(i.id, i); }
+  mine.sent = [...sent.values()].filter((i) => !(Math.max(done[i.id] || 0, back[i.id] || 0) > i.sentAt)).sort((a, b) => b.sentAt - a.sentAt || (a.id < b.id ? -1 : 1)).slice(0, 50);
+  mine.last = Math.max(mine.last, theirs.last); mine.made = Math.min(mine.made || theirs.made, theirs.made || mine.made);
+  if (mine.asked || theirs.asked) mine.asked = Math.max(mine.asked || 0, theirs.asked || 0);
+}
+/** Bring `other` into `state` in place, so the feed on screen stays the same object. A deleted feed stays deleted. */
+export function mergeInto(state, other) {
+  for (const [id, t] of Object.entries(other.gone)) state.gone[id] = Math.max(state.gone[id] || 0, t);
+  for (const theirs of other.feeds) { const mine = state.feeds.find((f) => f.id === theirs.id); if (mine) mergeFeed(mine, theirs); else state.feeds.push(theirs); }
   state.feeds = state.feeds.filter((f) => !state.gone[f.id]);
   return state;
 }
-function replace(target, source) { const next = { ...source }; for (const k of Object.keys(target)) delete target[k]; Object.assign(target, next); }
 
 export const state = { feeds: [], gone: {} };
-let blocked = false;
+let blocked = false, damaged = false;
 export const storageBlocked = () => blocked;
 export function readStored() {
   let raw = null;
   try { raw = localStorage.getItem(KEY); } catch { blocked = true; return cleanState(null); }
   if (!raw) return cleanState(null);
-  try { return cleanState(JSON.parse(raw)); } catch { try { localStorage.setItem(`${KEY}.damaged`, raw); } catch { /* full */ } return cleanState(null); }
+  try {
+    const o = JSON.parse(raw), s = cleanState(o);
+    if (!Array.isArray(o?.feeds) || o.feeds.length > s.feeds.length) damaged = true;
+    return s;
+  } catch { damaged = true; try { localStorage.setItem(`${KEY}.damaged`, raw); } catch { /* full */ } return cleanState(null); }
 }
 export const pull = () => mergeInto(state, readStored());
 
@@ -88,17 +121,19 @@ function write() {
   }
 }
 /** The only way anything changes. Another tab may have written since this one read, so read, change and
- *  write in one breath: storage is synchronous, and no other tab can come in between. */
+ *  write in one breath: storage is synchronous, and no other tab can come in between. Which settings the
+ *  change touched is worked out here, so no caller can forget to say. */
 export function edit(f, change) {
   pull();
   if (f && !f.temp && !state.feeds.includes(f)) return false; // deleted elsewhere
+  const was = f && SETTINGS.map((k) => JSON.stringify(readSetting(f, k)));
   change?.(f);
+  if (f) SETTINGS.forEach((k, i) => { if (JSON.stringify(readSetting(f, k)) !== was[i]) f.set[k] = Math.max(Date.now(), (f.set[k] || 0) + 1); });
   if (f?.temp) return true;
-  if (f) f.u = Math.max(Date.now(), (f.u || 0) + 1);
   write(); schedule();
   return true;
 }
-export function add(...feeds) { edit(null, () => { for (const f of feeds) { f.u = Date.now(); state.feeds.push(f); } }); }
+export function add(...feeds) { edit(null, () => { state.feeds.push(...feeds); }); }
 export function remove(id) { edit(null, () => { state.gone[id] = Date.now(); state.feeds = state.feeds.filter((f) => f.id !== id); }); }
 
 // ---------- the copy only its owner can open ----------
@@ -119,51 +154,61 @@ async function unseal(key, blob) {
   return cleanState(JSON.parse(new TextDecoder().decode(await zip(new Uint8Array(plain), new DecompressionStream("gzip")))));
 }
 
-let kept = null; // { secret, rev, base: { feed id: version both sides had } }
-try { const k = JSON.parse(localStorage.getItem(KEEP)); if (/^[\w-]{22}$/.test(k?.secret)) kept = { secret: k.secret, rev: +k.rev || 0, base: numbers(k.base, 1e14) }; } catch { /* none */ }
-const agree = () => { kept.base = Object.fromEntries(state.feeds.map((f) => [f.id, f.u])); };
+let kept = null; // { secret, rev }
+try { const k = JSON.parse(localStorage.getItem(KEEP)); if (/^[\w-]{22}$/.test(k?.secret)) kept = { secret: k.secret, rev: +k.rev || 0 }; } catch { /* none */ }
 const remember = () => { try { kept ? localStorage.setItem(KEEP, JSON.stringify(kept)) : localStorage.removeItem(KEEP); } catch { /* lasts for this visit */ } };
 export const isKept = () => !!kept;
 export const keepLink = () => (kept ? `${location.origin}/feeds#k=${kept.secret}` : "");
-/** Copying feeds to a second key would split them; a browser that already keeps some joins the two. */
+export class Deleted extends Error {}
+/** The copy behind a link, null when there never was one. A copy its owner deleted is gone for every device. */
 export async function peek(secret) {
   const { id, key } = await keysFrom(secret), r = await fetch(`/api/keep/${id}`);
   if (r.status === 404) return null;
+  if (r.status === 410) throw new Deleted();
   if (!r.ok) throw new Error(String(r.status));
   const j = await r.json();
   return { rev: j.rev, state: await unseal(key, j.blob) };
 }
-export function adopt(secret, found) { const mine = state.feeds.length; pull(); mergeInto(state, found.state, {}); kept = { secret, rev: found.rev, base: {} }; if (!mine) agree(); remember(); write(); if (mine) schedule(); }
+function forgetKey() { kept = null; remember(); }
+export function adopt(secret, found) { pull(); mergeInto(state, found.state); kept = { secret, rev: found.rev }; sentAs = ""; remember(); write(); schedule(); }
 export async function startKeeping() {
-  if (!kept) kept = { secret: b64(crypto.getRandomValues(new Uint8Array(16))), rev: 0, base: {} };
-  try { await push(); } catch (e) { if (!kept.rev) kept = null; throw e; }
+  if (!kept) kept = { secret: b64(crypto.getRandomValues(new Uint8Array(16))), rev: 0 };
+  try { await push(); } catch (e) { if (!kept?.rev) kept = null; throw e; }
   return keepLink();
 }
-export async function stopKeeping() { if (!kept) return; const { id } = await keysFrom(kept.secret); const r = await fetch(`/api/keep/${id}`, { method: "DELETE" }); if (!r.ok) throw new Error("delete failed"); kept = null; remember(); }
+export async function stopKeeping() { if (!kept) return; const { id } = await keysFrom(kept.secret); const r = await fetch(`/api/keep/${id}`, { method: "DELETE" }); if (!r.ok) throw new Error("delete failed"); forgetKey(); }
 
 let timer, busy = null, again = false, sentAs = "";
-function schedule() { if (kept?.rev) { clearTimeout(timer); timer = setTimeout(() => push().catch(() => {}), 2500); } }
+function schedule() { if (kept) { clearTimeout(timer); timer = setTimeout(() => push().catch(() => {}), 2500); } }
 export function push() { if (busy) { again = true; return busy; } busy = doPush().finally(() => { busy = null; if (again) { again = false; schedule(); } }); return busy; }
 async function doPush() {
+  if (!kept) return;
   const { secret } = kept, { id, key } = await keysFrom(secret);
-  for (let i = 0; i < 4; i++) {
-    const now = JSON.stringify(state); if (kept?.rev && now === sentAs) return;
+  // Something was lost here, so what is left must never replace the copy: bring the copy back first.
+  if (damaged && kept.rev) await fetchInto(secret);
+  for (let i = 0; i < 4 && kept?.secret === secret; i++) {
+    const now = JSON.stringify(state); if (kept.rev && now === sentAs) return;
     const r = await fetch(`/api/keep/${id}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rev: kept.rev, blob: await seal(key, state) }) });
-    if (r.ok) { if (kept) { kept.rev = (await r.json()).rev; kept.base = Object.fromEntries(JSON.parse(now).feeds.map((f) => [f.id, f.u])); remember(); } sentAs = now; return; }
+    if (r.status === 410) return forgetKey();
+    if (r.ok) { if (kept) { kept.rev = (await r.json()).rev; remember(); } sentAs = now; return; }
     if (r.status !== 409) throw new Error(String(r.status));
-    const theirs = await peek(secret);
-    kept.rev = theirs ? theirs.rev : 0;
-    if (theirs) { pull(); mergeInto(state, theirs.state, kept.base); write(); }
+    await fetchInto(secret);
   }
+}
+/** The same knowledge can be written down in a different order. */
+const canon = (x) => JSON.stringify(x, (k, v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : k === "feeds" ? [...v].sort((a, b) => (a.id < b.id ? -1 : 1)) : v));
+async function fetchInto(secret) {
+  let found; try { found = await peek(secret); } catch (e) { if (e instanceof Deleted) return forgetKey(); throw e; }
+  if (!kept) return;
+  kept.rev = found ? found.rev : 0;
+  if (found) { const theirs = canon(found.state); pull(); mergeInto(state, found.state); write(); if (canon(state) === theirs) sentAs = JSON.stringify(state); }
+  damaged = false; remember();
 }
 /** Pick up what another device did. Resolves true when something changed here. */
 export async function sync() {
-  if (!kept?.rev) return false;
-  const found = await peek(kept.secret).catch(() => undefined);
-  if (!found || found.rev === kept.rev) return false;
+  if (!kept) return false;
   pull(); const before = JSON.stringify(state);
-  mergeInto(state, found.state, kept.base); kept.rev = found.rev;
-  const after = JSON.stringify(state); if (after === JSON.stringify(found.state)) { agree(); sentAs = after; } remember(); write(); schedule();
-  return after !== before;
+  await fetchInto(kept.secret); schedule();
+  return JSON.stringify(state) !== before;
 }
 if (typeof localStorage !== "undefined") pull();

@@ -8,12 +8,16 @@
 import { Hono } from "hono";
 import { count } from "./metrics";
 
-type Env = { Bindings: { DB: D1Database } };
+type Env = { Bindings: { DB: D1Database; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };
 /** Base64url characters. A hundred well-used feeds are about 150 KB after compression. */
-export const MAX_BLOB = 700_000;
+export const MAX_BLOB = 400_000;
 export const MAX_NEW_PER_DAY = 5000;
+/** What one UTC day of new copies may add to the database, in characters. */
+export const MAX_NEW_CHARS_PER_DAY = 200_000_000;
 export const KEEP_DAYS = 400;
 
+/** A deleted copy leaves its id behind, empty, so that a device that still holds the key cannot bring it back. */
+const DELETED = -1;
 let ready: Promise<unknown> | null = null;
 export function ensureKeep(db: D1Database) {
   ready ??= db.prepare("CREATE TABLE IF NOT EXISTS kept_feeds (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, blob TEXT NOT NULL, made_on TEXT NOT NULL DEFAULT (date('now')), used_on TEXT NOT NULL DEFAULT (date('now')))").run()
@@ -30,6 +34,7 @@ keep.get("/:id", async (c) => {
   if (!id) return c.json({ error: "not found" }, 404);
   await ensureKeep(c.env.DB);
   const row = await c.env.DB.prepare("UPDATE kept_feeds SET used_on = date('now') WHERE id = ? RETURNING rev, blob").bind(id).first<{ rev: number; blob: string }>();
+  if (row?.rev === DELETED) return c.json({ error: "deleted" }, 410);
   return row ? c.json(row) : c.json({ error: "not found" }, 404);
 });
 
@@ -43,12 +48,16 @@ keep.put("/:id", async (c) => {
   if (b.blob.length > MAX_BLOB) return c.json({ error: "too large" }, 413);
   const db = c.env.DB, rev = b.rev as number;
   await ensureKeep(db);
-  if (rev === 0) {
-    const today = await db.prepare("SELECT COUNT(*) AS n FROM kept_feeds WHERE made_on = date('now')").first<{ n: number }>();
-    if ((today?.n ?? 0) >= MAX_NEW_PER_DAY) return c.json({ error: "busy" }, 503);
+  const there = await db.prepare("SELECT rev FROM kept_feeds WHERE id = ?").bind(id).first<{ rev: number }>();
+  if (there?.rev === DELETED) return c.json({ error: "deleted" }, 410);
+  if (rev === 0 && !there) {
+    // Counted in memory by Cloudflare and never written down by us.
+    if (c.env.PER_ADDRESS && !(await c.env.PER_ADDRESS.limit({ key: `keep:${c.req.header("cf-connecting-ip") ?? ""}` })).success) return c.json({ error: "busy" }, 429);
+    const today = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(blob)), 0) AS size FROM kept_feeds WHERE made_on = date('now')").first<{ n: number; size: number }>();
+    if ((today?.n ?? 0) >= MAX_NEW_PER_DAY || (today?.size ?? 0) >= MAX_NEW_CHARS_PER_DAY) return c.json({ error: "busy" }, 503);
     const made = await db.prepare("INSERT OR IGNORE INTO kept_feeds (id, rev, blob) VALUES (?, 1, ?)").bind(id, b.blob).run();
     if (made.meta.changes) { await count(db, "feeds_kept").catch(() => {}); return c.json({ rev: 1 }); }
-  } else {
+  } else if (rev > 0) {
     const row = await db.prepare("UPDATE kept_feeds SET rev = rev + 1, blob = ?, used_on = date('now') WHERE id = ? AND rev = ? RETURNING rev").bind(b.blob, id, rev).first<{ rev: number }>();
     if (row) return c.json(row);
   }
@@ -60,7 +69,7 @@ keep.delete("/:id", async (c) => {
   const id = idOf(c.req.param("id"));
   if (!id) return c.json({ error: "not found" }, 404);
   await ensureKeep(c.env.DB);
-  await c.env.DB.prepare("DELETE FROM kept_feeds WHERE id = ?").bind(id).run();
+  await c.env.DB.prepare("UPDATE kept_feeds SET rev = ?, blob = '', used_on = date('now') WHERE id = ?").bind(DELETED, id).run();
   return c.json({ ok: true });
 });
 

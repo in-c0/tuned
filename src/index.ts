@@ -519,6 +519,10 @@ const PULSE_COUNTERS = new Set([
   "feeds_steered",
   "feeds_back_day1",
   "feeds_back_day7",
+  // Any return in the first week; a feed for a typed interest that got played; one that got no channels.
+  "feeds_back_week1",
+  "feeds_typed_played",
+  "feeds_typed_empty",
   "application_start",
   "follow_open",
   "feed_render",

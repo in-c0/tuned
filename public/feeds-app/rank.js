@@ -37,24 +37,36 @@ const reader = (s) => { const set = new Set(words(s)), raw = flat(s); return (w)
 const banned = (s) => flat(s).split(/[,\n]/).flatMap((p) => { const w = p.trim(); return w ? [w] : []; }).flatMap((p) => (s.includes(",") ? [p] : p.split(/\s+/)));
 const contains = (text, w) => (EAST.test(w) ? text.includes(w) : ` ${text.replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${w.replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `) || ` ${text.replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${w.replace(/[^\p{L}\p{N}]+/gu, " ").trim()}s `));
 
-export const blank = () => ({ terms: {}, by: {}, done: {}, shown: {} });
+export const blank = () => ({ terms: {}, by: {}, done: {}, back: {}, shown: {} });
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 /** The interest's own words. Turning down one tennis video is not turning down tennis. */
 export const own = (feed) => new Set(words(`${feed.name} ${feed.query} ${feed.more || ""}`));
 
+const near = (mine, joined, t) => mine.has(t) || joined.includes(t) && t.length > 5 || [...mine].some((m) => Math.min(m.length, t.length) > 3 && (t.startsWith(m) || m.startsWith(t)));
 /** Teach ONE feed. The caller chooses which; nothing here can reach a second one. */
-export function learn(feed, item, delta) {
-  const mine = own(feed), profile = feed.profile;
-  for (const t of terms(item)) {
-    if (mine.has(t) || NOISE.has(t)) continue;
-    const v = clamp((profile.terms[t] || 0) + delta * 0.6, -3, 3);
-    if (Math.abs(v) < 0.05) delete profile.terms[t]; else profile.terms[t] = +v.toFixed(2);
+export function learn(feed, item, delta, at = Date.now()) {
+  const mine = own(feed), joined = [...mine].join("");
+  feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !near(mine, joined, t)), b: item.by || "" }];
+  Object.assign(feed.profile, taught(feed.lessons)); return feed.profile;
+}
+/** Take back what one item taught: the lesson itself, not an opposite one on top. */
+export function unlearn(feed, item, delta) {
+  feed.lessons = feed.lessons.map((l) => (l.k.startsWith(`${item.id}|`) && !l.f && Math.sign(l.d) === Math.sign(delta) ? { ...l, x: 1 } : l));
+  Object.assign(feed.profile, taught(feed.lessons));
+}
+export function forget(feed, of, key, at = Date.now()) {
+  feed.lessons = [...feed.lessons, { k: `${of}:${key}|${at}`, at, f: of, w: [key], b: "" }]; Object.assign(feed.profile, taught(feed.lessons));
+}
+/** What a feed knows is nothing but its lessons, in order. */
+export function taught(lessons) {
+  const terms = {}, by = {};
+  const add = (o, k, d) => { const v = clamp((o[k] || 0) + d, -3, 3); if (Math.abs(v) < 0.05) delete o[k]; else o[k] = +v.toFixed(2); };
+  for (const l of lessons) {
+    if (l.x) continue;
+    if (l.set) { Object.assign(terms, l.set.terms); Object.assign(by, l.set.by); } else if (l.f) delete (l.f === "by" ? by : terms)[l.w[0]];
+    else { for (const t of l.w) add(terms, t, l.d * 0.6); if (l.b) add(by, l.b, l.d * 0.7); }
   }
-  if (item.by) {
-    const v = clamp((profile.by[item.by] || 0) + delta * 0.7, -3, 3);
-    if (Math.abs(v) < 0.05) delete profile.by[item.by]; else profile.by[item.by] = +v.toFixed(2);
-  }
-  return profile;
+  return { terms, by };
 }
 
 function hash(s) {
@@ -81,9 +93,9 @@ const age = (item, now) => (item.at ? Math.max(0, (now - Date.parse(item.at)) / 
 /** Where each item stands among what this feed could show today, 0-1. A dial then always has something
  *  to choose between, even in a feed whose makers are much alike. */
 function standing(items, now) {
-  const at = new Map(items.map((i) => [i.id, {}])), n = Math.max(1, items.length - 1);
-  const t = new Map(items.map((i) => [i.id, traits(i)]));
-  for (const [k, of] of [["credible", (i) => t.get(i.id).credible], ["hard", (i) => t.get(i.id).hard], ["fun", (i) => t.get(i.id).fun], ["fresh", (i) => -age(i, now)]]) {
+  const at = new Map(items.map((i) => [i.id, { is: traits(i) }])), n = Math.max(1, items.length - 1);
+  const is = (i) => at.get(i.id).is;
+  for (const [k, of] of [["credible", (i) => is(i).credible], ["hard", (i) => is(i).hard], ["fun", (i) => is(i).fun], ["fresh", (i) => -age(i, now)]]) {
     const sorted = items.map((i) => [of(i), i.id]).sort((a, b) => a[0] - b[0]);
     for (let a = 0; a < sorted.length;) { let b = a; while (b + 1 < sorted.length && sorted[b + 1][0] === sorted[a][0]) b++; for (let j = a; j <= b; j++) at.get(sorted[j][1])[k] = (a + b) / 2 / n; a = b + 1; }
   }
@@ -91,7 +103,7 @@ function standing(items, now) {
 }
 
 /** Score one item for one feed and say why, largest reason first. */
-export function score(feed, item, now = Date.now(), stand = null) {
+export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   const d = feed.dials, p = feed.profile, st = stand || { ...traits(item), fresh: Math.exp(-age(item, now) / 45) };
   const has = reader(`${item.title} ${item.text}`), title = reader(item.title);
   const q = words(feed.query);
@@ -101,11 +113,14 @@ export function score(feed, item, now = Date.now(), stand = null) {
   const learned = terms(item).reduce((s, t) => s + (p.terms[t] || 0), 0), known = p.by[item.by] || 0;
   const want = (k) => (d[k] - 50) / 50, pull = (k, x = st[k]) => want(k) * (x - 0.5) * 2.2;
   const day = Math.floor(now / 864e5), seen = p.shown?.[item.id], ignored = seen ? Math.min(3, seen[1] - (seen[0] === day ? 1 : 0)) : 0;
-  const says = (k, hi, lo) => (want(k) >= 0.2 && st[k] > 0.6 ? hi : want(k) <= -0.2 && st[k] < 0.4 ? lo : "");
+  // A reason has to be true of the thing itself, not only by comparison with its neighbours.
+  const is = st.is || st, says = (k, hi, lo) => (want(k) >= 0.2 && st[k] > 0.6 && (is[k] ?? 1) >= 0.7 ? hi : want(k) <= -0.2 && st[k] < 0.4 && (is[k] ?? 0) <= 0.45 ? lo : "");
   const parts = [
-    [hit * 1.4, hit > 0.6 ? `it is about ${feed.name}` : ""],
+    // Search results mention the words by definition, so for them it says little.
+    [hit * (1.4 + 1.6 * (1 - d.odd / 100)) * (item.kind === "video" ? 1 : 0.45), hit > 0.6 ? `it is about ${feed.name}` : ""],
     [chosen ? 0.9 : 0, ""],
     [Math.exp(-days / 30) * 0.7, days < 4 && want("fresh") < 0.2 ? "it just came out" : ""],
+    [since && item.at && Date.parse(item.at) > since ? 0.9 : 0, "it is new since you were last here"],
     [item.top ? 0.35 - want("fresh") * 0.6 : 0, item.top && want("fresh") <= 0.4 ? `it is one of ${item.by}'s most watched` : ""],
     [pull("credible"), says("credible", "it leans on evidence", "it is somebody's own take")],
     [pull("fresh"), says("fresh", days < 4 ? "it just came out" : "it is recent", "it has stood the test of time")],
@@ -140,9 +155,9 @@ export function candidates(feed, items) {
 }
 
 /** Order a feed. `after` holds what is already on screen above, so that the spread carries on from it. */
-export function rank(feed, items, now = Date.now(), after = []) {
+export function rank(feed, items, now = Date.now(), after = [], since = 0) {
   const all = candidates(feed, items), stand = standing(all, now), skip = new Set(after.map((i) => i.id));
-  const pool = all.filter((i) => !skip.has(i.id)).map((item) => ({ item, ...score(feed, item, now, stand.get(item.id)) })).sort((a, b) => b.total - a.total);
+  const pool = all.filter((i) => !skip.has(i.id)).map((item) => ({ item, ...score(feed, item, now, stand.get(item.id), since) })).sort((a, b) => b.total - a.total);
   // Spread: each repeat of a maker in the recent run costs more than the one before.
   const out = [], run = after.slice(-6).map((item) => ({ item }));
   while (pool.length) {

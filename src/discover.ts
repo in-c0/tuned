@@ -38,16 +38,17 @@ export type Found = {
   top?: 1;
 };
 
-type Env = { Bindings: { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string } };
+type Env = { Bindings: { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };
 const UA = { "user-agent": "Tuned/1.0 (+https://justtuned.com)" };
 const CACHE_SECONDS = 1800;
 export const SOURCES = ["youtube", "shorts", "code", "discussions"] as const;
 type Source = (typeof SOURCES)[number];
 export const MAX_CHANNELS = 10;
 
+const entity = (s: string) => s.replace(/&#(x[0-9a-f]{1,6}|\d{1,7});/gi, (m, d: string) => { const n = /^x/i.test(d) ? parseInt(d.slice(1), 16) : +d; return n > 31 && n < 0x110000 ? String.fromCodePoint(n) : m; });
 const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", "#39": "'" };
 export function unxml(s: string): string {
-  return s
+  return entity(s)
     .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
     .replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e: string) => ENT[e])
     .trim();
@@ -107,9 +108,9 @@ async function lane(id: string, which: keyof typeof LANES): Promise<Found[]> {
   const r = await fetch(`https://www.youtube.com/feeds/videos.xml?playlist_id=${LANES[which]}${id.slice(2)}`, {
     headers: UA, signal: AbortSignal.timeout(8000),
     // Shared by everybody who has the channel, so ten thousand visitors are not ten thousand requests.
-    cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": CACHE_SECONDS, "404": 86400, "500-599": 0 } },
+    cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": CACHE_SECONDS, "404": 600, "500-599": 0 } },
   } as RequestInit);
-  if (r.status === 404) return [];
+  if (r.status === 404) throw new NoSuchLane();
   if (!r.ok) throw new Error(String(r.status));
   const { items } = parseChannel(await r.text());
   return which === "top" ? items.map((i) => ({ ...i, top: 1 as const })) : items;
@@ -119,11 +120,14 @@ async function shorts(channels: string[]): Promise<Found[]> {
   return settle(channels.map((id) => lane(id, "shorts")));
 }
 
+class NoSuchLane extends Error {}
 /** Some of a list of upstream calls failing is normal; all of them failing is an outage. */
 async function settle(jobs: Promise<Found[]>[]): Promise<Found[]> {
   if (!jobs.length) return [];
   const done = await Promise.allSettled(jobs);
   const ok = done.filter((d): d is PromiseFulfilledResult<Found[]> => d.status === "fulfilled");
+  // One channel without Shorts is ordinary. Two or more channels without any video at all is YouTube, not them.
+  if (!ok.length && jobs.length < 4 && done.every((d) => d.status === "rejected" && d.reason instanceof NoSuchLane)) return [];
   if (!ok.length) throw new Error("all channels failed");
   return ok.flatMap((d) => d.value);
 }
@@ -168,7 +172,7 @@ async function discussions(q: string): Promise<Found[]> {
   const d = await getJson(`https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=20&numericFilters=points%3E10&query=${encodeURIComponent(q)}`);
   return (d.hits ?? []).map((h: any): Found => ({
     id: `hn:${h.objectID}`, kind: "discussion", source: "Hacker News", title: clip(h.title, 200), url: `https://news.ycombinator.com/item?id=${encodeURIComponent(h.objectID)}`,
-    by: "", text: clip(String(h.story_text ?? "").replace(/<[^>]+>/g, " "), 300), thumb: "", at: iso(h.created_at), score: num(h.points), seconds: 0,
+    by: "", text: clip(unxml(String(h.story_text ?? "").replace(/<[^>]+>/g, " ")), 300), thumb: "", at: iso(h.created_at), score: num(h.points), seconds: 0,
   }));
 }
 
@@ -207,6 +211,8 @@ discover.get("/", async (c) => {
     .filter((i) => i.title && i.url && !seen.has(i.id) && (seen.add(i.id), true));
   const sources = src.map((name, i) => ({ name, ok: done[i].status === "fulfilled", n: done[i].status === "fulfilled" ? (done[i] as PromiseFulfilledResult<Found[]>).value.length : 0 }));
   const allOk = sources.every((s) => s.ok);
+  // The owner sees a broken source in the daily counters, by name.
+  for (const s of sources) if (!s.ok) track(c, count(c.env.DB, `source_failed:${s.name}`));
   const res = c.json({ items, sources, search: !!c.env.YOUTUBE_API_KEY });
   // A partial answer is served but kept briefly, so one upstream hiccup is not pinned for half an hour.
   res.headers.set("cache-control", `public, max-age=${allOk ? CACHE_SECONDS : 60}`);
@@ -219,9 +225,9 @@ discover.get("/channels", async (c) => {
   track(c, count(c.env.DB, `discover_interest${bot(c)}`));
   const q = cleanQuery(c.req.query("q"));
   if (q.length < 2) return c.json({ error: "q required" }, 400);
-  const found = await channelsFor(q, c.env);
+  const found = await channelsFor(q, c.env, c.req.header("cf-connecting-ip") ?? "", (name) => track(c, count(c.env.DB, name)));
   const res = c.json(found);
-  res.headers.set("cache-control", found.channels.length ? "public, max-age=3600" : "no-store");
+  res.headers.set("cache-control", found.by === "list" || found.by === "model" ? "public, max-age=3600" : "no-store");
   return res;
 });
 
