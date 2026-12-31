@@ -1416,7 +1416,7 @@ jobs:
           locs=$(grep -o '<loc>[^<]*</loc>' /tmp/sitemap.xml | sed 's/<[^>]*>//g')
           feeds=$(printf '%s\n' "$locs" \
             | { grep -E '^https://justtuned\.com/[a-z0-9-]+$' || true; } \
-            | { grep -vE '/(terms|privacy)$' || true; } \
+            | { grep -vE '/(terms|privacy|feeds)$' || true; } \
             | sed 's|^https://justtuned\.com||' | sort -u)
           find_page=$(printf '%s\n' "$locs" \
             | { grep -E '^https://justtuned\.com/[a-z0-9-]+/[0-9]+$' || true; } \
