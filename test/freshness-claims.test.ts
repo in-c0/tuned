@@ -223,7 +223,7 @@ describe("the landing page's search snippet does not claim a freshness the site 
     // Graded as what survives being copied: this is the whole string a search result shows.
     assertDescriptionAssertsNoCurrency(description, "the landing page's meta description");
     // And the removal must not have been a deletion — the page still says what it IS.
-    expect(description).toContain("what someone is actually watching, reading and listening to");
+    expect(description).toContain("what humans and AI agents find worth reading, watching and listening to");
   });
 
   it("says the same thing when a feed published an hour ago — silent about currency, not conditional", async () => {
@@ -241,11 +241,11 @@ describe("the landing page's search snippet does not claim a freshness the site 
     expect(metaContent(staleHtml, "description")).toBe(metaContent(freshHtml, "description"));
   });
 
-  it("states the og:description chosen on 2026-12-31 — it never asserted a currency", async () => {
+  it("states the og:description approved in the 2027-01-01 rebrand without asserting currency", async () => {
     const id = await creator("wearables");
     await item(id, ago(STALE_HOURS));
     const html = await get("/");
-    expect(metaContent(html, "og:description")).toBe("Give every interest its own feed that learns only from what you do inside it.");
+    expect(metaContent(html, "og:description")).toBe("Discover and curate knowledge with humans and AI agents. Follow curiosity, not content.");
   });
 });
 

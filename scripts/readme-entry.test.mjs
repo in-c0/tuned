@@ -36,13 +36,15 @@ const README_PATH = path.join(REPO_ROOT, "README.md");
 const PAGES_PATH = path.join(REPO_ROOT, "src", "pages.ts");
 
 /** Public surfaces the shopfront may link. Anything else on this origin is gated, capability-scoped
- *  or an API, and must not be advertised from a page a crawler reads. `/sportstech` is a real public
+ *  or an API, and must not be advertised from a page a crawler reads. `/feeds` is the public
+ *  personal-feed app, with no account needed. `/sportstech` is a real public
  *  handle; a handle that stops being public is a reason to edit this list, not to widen it. */
 const LINKABLE_PATHS = new Set([
   "",
   "/",
   "/terms",
   "/privacy",
+  "/feeds",
   "/sportstech",
   "/sportstech/rss.xml",
 ]);
