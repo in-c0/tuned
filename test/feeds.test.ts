@@ -149,9 +149,14 @@ describe("an interest somebody typed", () => {
     let calls = 0;
     const AI = { run: async (_m: string, i: any) => (++calls, i.messages[0].content.includes("handle") ? { choices: [{ message: { content: 'Sure: [{"name":"Good Ones","handle":"@wrong-handle"},{"name":"Off","handle":"offtopic"},{"name":"Invented 1"}]' } }] } : { response: [{ n: 0, about: true, credible: 7, challenge: 4, fun: 12 }, { n: 1, about: false }] }) };
     const e = { DB: env.DB as D1Database, AI };
-    expect(await channelsFor("Kokedama", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model", looked: { named: 6, real: 2, kept: 1, by: "kimi-k2.6" } });
-    expect(await channelsFor("kokedama", e)).toMatchObject({ by: "model" }); expect(calls).toBe(3);
+    expect(await channelsFor("Kokedama", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model", looked: { named: 9, real: 2, kept: 1, by: "deepseek-v4.1-flash-1214+glm-5.3" } });
+    expect(await channelsFor("kokedama", e)).toMatchObject({ by: "model" }); expect(calls).toBe(4);
     expect(await (env.DB as D1Database).prepare("SELECT traits FROM channel_traits WHERE id = ?").bind(real).first()).toEqual({ traits: "749" });
+  });
+  it("still answers, and says so, when the first models have been retired", async () => {
+    const names: string[] = [], AI = { run: async (m: string) => { if (/deepseek|glm/.test(m)) throw new Error("5028: deprecated"); return { response: "[]" }; } };
+    expect(await channelsFor("retired", { DB: env.DB as D1Database, AI }, "", (n) => names.push(n))).toMatchObject({ looked: { by: "gemma-4-26b-a4b-it", not: [expect.stringContaining("5028"), expect.stringContaining("5028")] } });
+    expect(names).toContain("interest_standin");
   });
   it("says it has nothing rather than failing when the model is away", async () => {
     const names: string[] = [], db = env.DB as D1Database, down = { DB: db, AI: { run: async () => { throw new Error("down"); } } };
@@ -172,7 +177,7 @@ describe("what one address may do in a day", () => {
   });
   it("asks again for a thin answer after a day, and never forgets it when the model is away", async () => {
     const db = env.DB as D1Database, one = [{ id: "UCeeeeeeeeeeeeeeeeeeeeee", name: "Only One" }];
-    const put = (h: number) => db.prepare("INSERT OR REPLACE INTO interest_channels (phrase, channels, made_at) VALUES ('5|thinly', ?, strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").bind(JSON.stringify(one), `-${h} hours`).run();
+    const put = (h: number) => db.prepare("INSERT OR REPLACE INTO interest_channels (phrase, channels, made_at) VALUES ('6|thinly', ?, strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").bind(JSON.stringify(one), `-${h} hours`).run();
     let asked = 0; const e = { DB: db, AI: { run: async () => { asked++; throw new Error("down"); } } };
     await put(2); expect(await channelsFor("thinly", e)).toEqual({ channels: one, by: "model" }); expect(asked).toBe(0);
     await put(30); expect(await channelsFor("thinly", e)).toMatchObject({ channels: one, by: "busy" }); expect(asked).toBeGreaterThan(0);
