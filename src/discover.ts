@@ -117,7 +117,7 @@ async function lane(id: string, which: keyof typeof LANES): Promise<Found[]> {
 }
 
 async function shorts(channels: string[]): Promise<Found[]> {
-  return settle(channels.map((id) => lane(id, "shorts")));
+  return settle(channels.map((id) => lane(id, "shorts").catch((e) => { if (e instanceof NoSuchLane) return []; throw e; })));
 }
 
 class NoSuchLane extends Error {}

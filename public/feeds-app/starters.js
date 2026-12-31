@@ -4,7 +4,7 @@ export const STARTERS = [
  {
   "name": "Quantum physics",
   "query": "quantum physics",
-  "color": "#2F6BFF",
+  "color": "#2A63F6",
   "src": [
    "youtube",
    "papers",

@@ -42,7 +42,8 @@ const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
 /** The interest's own words. Turning down one tennis video is not turning down tennis. */
 export const own = (feed) => new Set(words(`${feed.name} ${feed.query} ${feed.more || ""}`));
 
-const near = (mine, joined, t) => mine.has(t) || joined.includes(t) && t.length > 5 || [...mine].some((m) => Math.min(m.length, t.length) > 3 && (t.startsWith(m) || m.startsWith(t)));
+const sharedStart = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
+const near = (mine, joined, t) => sharedStart(joined, t) > 5 || mine.has(t) || joined.includes(t) && t.length > 5 || [...mine].some((m) => Math.min(m.length, t.length) > 3 && (t.startsWith(m) || m.startsWith(t)));
 /** Teach ONE feed. The caller chooses which; nothing here can reach a second one. */
 export function learn(feed, item, delta, at = Date.now()) {
   const mine = own(feed), joined = [...mine].join("");
@@ -136,6 +137,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   const why = parts.filter((x) => x[1] && (item.sent && x[0] === 8 || Math.abs(x[0]) > 0.12)).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])).slice(0, 2).map((x) => x[1]);
   // When the words do not say why it is here, the maker does.
   if (chosen && hit < 0.3 && !item.sent) why.splice(0, why.length, `${item.by} is one of this feed's channels`, ...why.slice(0, 1));
+  if (!why.length && item.by) why.push(`it is the latest from ${item.by}`.replace("the latest from", item.kind === "video" ? "by" : "from"));
   return { total: parts.reduce((s, x) => s + x[0], 0), why };
 }
 
@@ -157,8 +159,10 @@ export function candidates(feed, items) {
 
 /** Order a feed. `after` holds what is already on screen above, so that the spread carries on from it. */
 export function rank(feed, items, now = Date.now(), after = [], since = 0) {
-  const all = candidates(feed, items), stand = standing(all, now), skip = new Set(after.map((i) => i.id));
-  const pool = all.filter((i) => !skip.has(i.id)).map((item) => ({ item, ...score(feed, item, now, stand.get(item.id), since) })).sort((a, b) => b.total - a.total);
+  const all = candidates(feed, items), stand = standing(all, now), liked = new Set((feed.lessons || []).filter((l) => l.d > 0 && !l.x).map((l) => l.k.slice(0, l.k.lastIndexOf("|")))), skip = new Set(after.map((i) => i.id));
+  const pool = all.filter((i) => !skip.has(i.id)).map((item) => ({ item, ...score(feed, item, now, stand.get(item.id), since) }))
+    // More was about others like it. Without this, the thing itself would win every time.
+    .map((r) => (liked.has(r.item.id) && !r.item.sent ? { ...r, total: r.total - 2 } : r)).sort((a, b) => b.total - a.total);
   // Spread: each repeat of a maker in the recent run costs more than the one before.
   const out = [], run = after.slice(-6).map((item) => ({ item }));
   while (pool.length) {
@@ -171,6 +175,8 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
     }
     const [x] = pool.splice(best, 1); out.push(x); run.push(x);
   }
+  // The tile said something is new. One such thing is therefore in sight, whatever else the dials prefer.
+  if (since && !after.length) { const i = out.findIndex((x) => x.item.at && Date.parse(x.item.at) > since); if (i > 2) out.splice(2, 0, ...out.splice(i, 1)); }
   return out;
 }
 

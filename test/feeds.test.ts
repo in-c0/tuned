@@ -7,7 +7,7 @@ import schemaSql from "../schema.sql?raw";
 import worker from "../src/index";
 import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
-import { channelsFor } from "../src/interest-channels";
+import { channelsFor, underDailyLimit } from "../src/interest-channels";
 // @ts-expect-error plain browser module, no types
 import { DIALS, blank, learn, unlearn, forget, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
@@ -149,17 +149,33 @@ describe("an interest somebody typed", () => {
     let calls = 0;
     const AI = { run: async (_m: string, i: any) => (++calls, i.messages[0].content.includes("handle") ? { choices: [{ message: { content: 'Sure: [{"name":"Good Ones","handle":"@wrong-handle"},{"name":"Off","handle":"offtopic"},{"name":"Invented 1"}]' } }] } : { response: [{ n: 0, about: true, credible: 7, challenge: 4, fun: 12 }, { n: 1, about: false }] }) };
     const e = { DB: env.DB as D1Database, AI };
-    expect(await channelsFor("Kokedama", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model" });
+    expect(await channelsFor("Kokedama", e)).toEqual({ channels: [{ id: real, name: "Bonsai Lab" }], by: "model", looked: { named: 6, real: 2, kept: 1 } });
     expect(await channelsFor("kokedama", e)).toMatchObject({ by: "model" }); expect(calls).toBe(3);
     expect(await (env.DB as D1Database).prepare("SELECT traits FROM channel_traits WHERE id = ?").bind(real).first()).toEqual({ traits: "749" });
   });
   it("says it has nothing rather than failing when the model is away", async () => {
     const names: string[] = [], db = env.DB as D1Database, down = { DB: db, AI: { run: async () => { throw new Error("down"); } } };
-    expect(await channelsFor("qwertyish", down, "", (n) => names.push(n))).toEqual({ channels: [], by: "busy" }); expect(names).toEqual(["interest_failed"]);
+    expect(await channelsFor("qwertyish", down, "", (n) => names.push(n))).toMatchObject({ channels: [], by: "busy" }); expect(names).toEqual(["interest_failed"]);
     // Not remembered as "nobody": the next person is looked up again.
-    expect(await channelsFor("qwertyish", { DB: db, AI: { run: async () => ({ response: "[]" }) } })).toEqual({ channels: [], by: "none" });
+    expect(await channelsFor("qwertyish", { DB: db, AI: { run: async () => ({ response: "[]" }) } })).toMatchObject({ channels: [], by: "none" });
     expect(await channelsFor("vintage carburetors", down)).toMatchObject({ by: "busy", near: "Carburetors" });
     expect(await channelsFor("limited", { ...down, PER_ADDRESS: { limit: async () => ({ success: false }) } }, "1", (n) => names.push(n))).toEqual({ channels: [], by: "busy" }); expect(names.at(-1)).toBe("interest_limited");
+  });
+});
+
+describe("what one address may do in a day", () => {
+  it("counts under a name that is not the address, and separately for each address", async () => {
+    const db = env.DB as D1Database, r = [];
+    for (let i = 0; i < 4; i++) r.push(await underDailyLimit(db, "look:203.0.113.9", 3));
+    expect(r).toEqual([true, true, true, false]); expect(await underDailyLimit(db, "look:203.0.113.10", 3)).toBe(true);
+    expect(JSON.stringify((await db.prepare("SELECT * FROM daily_counts").all()).results)).not.toContain("203.0");
+  });
+  it("asks again for a thin answer after a day, and never forgets it when the model is away", async () => {
+    const db = env.DB as D1Database, one = [{ id: "UCeeeeeeeeeeeeeeeeeeeeee", name: "Only One" }];
+    const put = (h: number) => db.prepare("INSERT OR REPLACE INTO interest_channels (phrase, channels, made_at) VALUES ('4|thinly', ?, strftime('%Y-%m-%dT%H:%M:%fZ','now',?))").bind(JSON.stringify(one), `-${h} hours`).run();
+    let asked = 0; const e = { DB: db, AI: { run: async () => { asked++; throw new Error("down"); } } };
+    await put(2); expect(await channelsFor("thinly", e)).toEqual({ channels: one, by: "model" }); expect(asked).toBe(0);
+    await put(30); expect(await channelsFor("thinly", e)).toMatchObject({ channels: one, by: "busy" }); expect(asked).toBeGreaterThan(0);
   });
 });
 

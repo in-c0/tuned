@@ -6,12 +6,16 @@
 // that key (AES-GCM) and leaves the result here under an id derived from the key. So this table holds
 // blobs nobody at Tuned can read, under names nobody can guess, for whoever holds the link.
 import { Hono } from "hono";
+import { underDailyLimit } from "./interest-channels";
 import { count } from "./metrics";
 
 type Env = { Bindings: { DB: D1Database; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };
 /** Base64url characters. A hundred well-used feeds are about 150 KB after compression. */
 export const MAX_BLOB = 400_000;
 export const MAX_NEW_PER_DAY = 5000;
+/** All copies together. The database they share with the rest of Tuned can hold several times this. */
+export const MAX_ALL_CHARS = 2_000_000_000;
+export const MAX_NEW_PER_ADDRESS = 10;
 /** What one UTC day of new copies may add to the database, in characters. */
 export const MAX_NEW_CHARS_PER_DAY = 200_000_000;
 export const KEEP_DAYS = 400;
@@ -20,7 +24,8 @@ export const KEEP_DAYS = 400;
 const DELETED = -1;
 let ready: Promise<unknown> | null = null;
 export function ensureKeep(db: D1Database) {
-  ready ??= db.prepare("CREATE TABLE IF NOT EXISTS kept_feeds (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, blob TEXT NOT NULL, made_on TEXT NOT NULL DEFAULT (date('now')), used_on TEXT NOT NULL DEFAULT (date('now')))").run()
+  ready ??= db.prepare("CREATE TABLE IF NOT EXISTS kept_total (one INTEGER PRIMARY KEY CHECK (one = 1), chars INTEGER NOT NULL)").run().then(() => db.prepare("CREATE TABLE IF NOT EXISTS kept_feeds (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, blob TEXT NOT NULL, made_on TEXT NOT NULL DEFAULT (date('now')), used_on TEXT NOT NULL DEFAULT (date('now')))").run())
+    .then(() => db.prepare("INSERT OR IGNORE INTO kept_total (one, chars) SELECT 1, COALESCE(SUM(LENGTH(blob)), 0) FROM kept_feeds").run())
     .catch((e) => { ready = null; throw e; });
   return ready;
 }
@@ -48,18 +53,23 @@ keep.put("/:id", async (c) => {
   if (b.blob.length > MAX_BLOB) return c.json({ error: "too large" }, 413);
   const db = c.env.DB, rev = b.rev as number;
   await ensureKeep(db);
-  const there = await db.prepare("SELECT rev FROM kept_feeds WHERE id = ?").bind(id).first<{ rev: number }>();
+  const there = await db.prepare("SELECT rev, LENGTH(blob) AS size FROM kept_feeds WHERE id = ?").bind(id).first<{ rev: number; size: number }>();
   if (there?.rev === DELETED) return c.json({ error: "deleted" }, 410);
+  const more = b.blob.length - (there?.size ?? 0);
+  if (more > 0 && ((await db.prepare("SELECT chars FROM kept_total").first<{ chars: number }>())?.chars ?? 0) + more > MAX_ALL_CHARS) return c.json({ error: "full" }, 507);
+  const weigh = () => db.prepare("UPDATE kept_total SET chars = chars + ?").bind(more).run();
   if (rev === 0 && !there) {
     // Counted in memory by Cloudflare and never written down by us.
     if (c.env.PER_ADDRESS && !(await c.env.PER_ADDRESS.limit({ key: `keep:${c.req.header("cf-connecting-ip") ?? ""}` })).success) return c.json({ error: "busy" }, 429);
+    const address = c.req.header("cf-connecting-ip");
+    if (address && !(await underDailyLimit(db, `keep:${address}`, MAX_NEW_PER_ADDRESS))) return c.json({ error: "busy" }, 429);
     const today = await db.prepare("SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(blob)), 0) AS size FROM kept_feeds WHERE made_on = date('now')").first<{ n: number; size: number }>();
     if ((today?.n ?? 0) >= MAX_NEW_PER_DAY || (today?.size ?? 0) >= MAX_NEW_CHARS_PER_DAY) return c.json({ error: "busy" }, 503);
     const made = await db.prepare("INSERT OR IGNORE INTO kept_feeds (id, rev, blob) VALUES (?, 1, ?)").bind(id, b.blob).run();
-    if (made.meta.changes) { await count(db, "feeds_kept").catch(() => {}); return c.json({ rev: 1 }); }
+    if (made.meta.changes) { await weigh(); await count(db, "feeds_kept").catch(() => {}); return c.json({ rev: 1 }); }
   } else if (rev > 0) {
     const row = await db.prepare("UPDATE kept_feeds SET rev = rev + 1, blob = ?, used_on = date('now') WHERE id = ? AND rev = ? RETURNING rev").bind(b.blob, id, rev).first<{ rev: number }>();
-    if (row) return c.json(row);
+    if (row) { await weigh(); return c.json(row); }
   }
   return c.json({ error: "newer version exists" }, 409);
 });
@@ -76,6 +86,7 @@ keep.delete("/:id", async (c) => {
 /** Called by the cron: what nobody opened for over a year is deleted, as the privacy page says. */
 export async function sweepKept(db: D1Database) {
   await ensureKeep(db);
+  await db.prepare(`UPDATE kept_total SET chars = (SELECT COALESCE(SUM(LENGTH(blob)), 0) FROM kept_feeds WHERE used_on >= date('now', '-${KEEP_DAYS} days'))`).run();
   await db.prepare(`DELETE FROM kept_feeds WHERE used_on < date('now', '-${KEEP_DAYS} days')`).run();
 }
 export default keep;
