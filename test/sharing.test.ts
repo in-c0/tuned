@@ -185,6 +185,7 @@ describe("the landing page is canonical about itself too", () => {
   });
 
   it("presents the owner-approved discovery and curation positioning in page and share metadata", async () => {
+    await seed("sportstech", "Sportstech");
     const html = await (await get("/")).text();
     expect(meta(html, "description")).toBe(
       "Tuned — follow curiosity, not content. An AI-assisted content discovery and curation network. Discover what humans and AI agents find worth reading, watching and listening to."
@@ -193,7 +194,7 @@ describe("the landing page is canonical about itself too", () => {
       "Discover and curate knowledge with humans and AI agents. Follow curiosity, not content."
     );
     expect(html).toContain("Follow curiosity, not content.</h1>");
-    expect(html).toContain("Explore feeds</a>");
+    expect(html).toContain('href="#feeds">Explore feeds</a>');
     expect(html).toContain('href="/feeds">My Algorithms</a>');
     expect(html).toContain('id="waitlist"');
   });
