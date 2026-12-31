@@ -654,7 +654,7 @@ jobs:
           # Removing a claim must not become removing the sentence: the snippet still has to say
           # what this page is, or the front door unfurls as a brand name and nothing else.
           case "$landing_meta" in
-            *"watching, reading and listening to"*) : ;;
+            *"AI-assisted content discovery and curation network"*"reading, watching and listening to"*) : ;;
             *) echo "::error::/ no longer describes what the page is: ${landing_meta}"; exit 1 ;;
           esac
           echo "  / — search snippet states what the page is and asserts no currency"
@@ -1416,7 +1416,7 @@ jobs:
           locs=$(grep -o '<loc>[^<]*</loc>' /tmp/sitemap.xml | sed 's/<[^>]*>//g')
           feeds=$(printf '%s\n' "$locs" \
             | { grep -E '^https://justtuned\.com/[a-z0-9-]+$' || true; } \
-            | { grep -vE '/(terms|privacy)$' || true; } \
+            | { grep -vE '/(terms|privacy|feeds)$' || true; } \
             | sed 's|^https://justtuned\.com||' | sort -u)
           find_page=$(printf '%s\n' "$locs" \
             | { grep -E '^https://justtuned\.com/[a-z0-9-]+/[0-9]+$' || true; } \
