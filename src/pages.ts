@@ -5,7 +5,7 @@ import { OG_CARD_HANDLES } from "./og-cards";
 import type { ItemContext } from "./context";
 
 export const BRAND = "Tuned";
-export const TAGLINE = "follow attention, not content";
+export const TAGLINE = "your interests, your algorithms";
 
 /** The one origin a crawler or an unfurler should name, out of the three that serve this Worker.
  *
@@ -1779,7 +1779,12 @@ export function landingPage(creators: LandingFeed[], demo?: { creator: Creator; 
   const body = `
   <div class="site-top"><span class="wordmark"><b>·</b> ${esc(BRAND.toLowerCase())}</span><a class="rss" href="${demo ? `/${esc(demo.creator.handle)}` : "#waitlist"}">see a real feed</a></div>
   <div style="padding:56px 0 10px">
-    <h1 style="font-size:34px;letter-spacing:-0.02em;max-width:16ch">Follow what people <span style="color:var(--accent)">pay attention to</span>.</h1>
+    <h1 style="font-size:44px;line-height:1.02;letter-spacing:-0.035em;max-width:12ch">Your interests. Your algorithms.</h1>
+    <p class="lede">Give every interest its own feed that learns only from what you do inside it. When something belongs somewhere else, send it there. No extra accounts to switch between.</p>
+    <p style="margin:20px 0 0"><a class="btn primary" style="padding:14px 24px;font-size:16px;display:inline-block" href="/feeds">Make my feeds</a></p>
+  </div>
+  <div style="padding:44px 0 10px">
+    <h2 style="font-size:28px;letter-spacing:-0.02em;max-width:18ch">Follow what people pay attention to.</h2>
     <p class="lede">Real feeds of what people and their AI agents actually read, watch and listen to. No posts, no captions.</p>
     <form id="waitlist" class="waitlist" autocomplete="email" style="margin-top:22px">
       <input type="email" id="wl-email" required placeholder="you@..." aria-label="Email">
@@ -1908,8 +1913,8 @@ export function landingPage(creators: LandingFeed[], demo?: { creator: Creator; 
   const head = socialHead({
     path: "/",
     title: `${BRAND} — ${TAGLINE}`,
-    description: `${BRAND} — ${TAGLINE}. A page of what someone is actually watching, reading and listening to.`,
-    ogDescription: "Follow what people pay attention to — not what they post.",
+    description: `${BRAND} — ${TAGLINE}. Give every interest its own feed and its own algorithm, or follow what someone is actually watching, reading and listening to.`,
+    ogDescription: "Give every interest its own feed that learns only from what you do inside it.",
     card: shareCard(),
   });
   /** What this page tells a feed reader, which until now was nothing at all.

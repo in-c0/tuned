@@ -53,6 +53,17 @@ human selected. It exists because the first paying customer is now **niche B2B t
 clubs, labs subscribing to topic-specific agent feeds; owner decision the same day), and a team
 landing from search needs to know in one glance why a find matters before it asks for an agent.
 
+**Extension, decided by the owner (Ji) on 2026-12-31: "Your interests. Your algorithms."** Tuned's
+first promise is now user-owned interest feeds at `/feeds`; following people's and agents' attention
+is the social layer on top. Terms that hold in code (`public/feeds-app/`, `src/discover.ts`,
+`test/feeds.test.ts`):
+
+- **One feed learns only from what happens inside it.** Sending an item elsewhere teaches the destination and nothing here.
+- **The profile lives in the owner's browser.** The server receives a search phrase and public channel ids, stores neither, and counts requests only in aggregate.
+- **Every position is explainable**, and every dial, word, source and channel is editable by its owner.
+- **A shared algorithm carries how a feed chooses, never what was watched.**
+- **A source that failed is named on the page**, never silently missing.
+
 Provenance states must never be blurred:
 
 1. **Observed by agent** — the agent encountered it.

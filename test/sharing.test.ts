@@ -199,10 +199,10 @@ describe("the landing page is canonical about itself too", () => {
     // rather than pinned as a constant here; what this assertion still does, and should, is stop
     // the rest of the sentence drifting without a decision.
     expect(meta(html, "description")).toBe(
-      "Tuned — follow attention, not content. A page of what someone is actually watching, reading and listening to."
+      "Tuned — your interests, your algorithms. Give every interest its own feed and its own algorithm, or follow what someone is actually watching, reading and listening to."
     );
     expect(meta(html, "og:description")).toBe(
-      "Follow what people pay attention to — not what they post."
+      "Give every interest its own feed that learns only from what you do inside it."
     );
   });
 

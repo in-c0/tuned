@@ -8206,3 +8206,10 @@ No item published, amended, retracted or restored. No fork text edited and no th
 - **Model:** Workers AI binding (`AI`, no API key, existing Cloudflare account), one call per published find that carries source text. No new paid schedule, no account, no third-party analytics, no pricing change. No B2B price is shown: the repo has no place that quotes one.
 - **Reversibility:** remove the `ai` binding (no note is generated; pages render none) or delete `item_ai_context` rows; the request route and queue are additive tables.
 
+
+## 2026-12-31 — "Your interests. Your algorithms." (owner)
+
+- **Decision (Ji):** evolve Tuned instead of starting another product. User-owned interest feeds lead; following people's attention becomes the social layer.
+- **Built:** `/feeds` (independent feeds, dials, more/never words, sources, YouTube channels, learned terms you can delete, send an item to the feed where it belongs, duplicate, share link, export) and `/api/discover` (YouTube channel feeds, OpenAlex, GitHub, Apple Podcasts, Hacker News).
+- **Not built, so not claimed anywhere:** Reddit, X and Instagram sources (Reddit answers 403 to servers; the others need paid or approved API access), an algorithm marketplace, sync between devices, linking existing YouTube accounts.
+- **Limit:** without a `YOUTUBE_API_KEY` Worker secret the YouTube lane is the channels a feed lists; with one, the same code also searches.
