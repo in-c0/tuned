@@ -10,6 +10,8 @@ import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { blank, learn, rank, score, portable, fromPortable } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
 import { STARTERS } from "../public/feeds-app/starters.js";
+// @ts-expect-error plain browser module, no types
+import { parsePapers, parsePodcasts } from "../public/feeds-app/direct.js";
 
 beforeAll(async () => {
   for (const sql of schemaSql.split("\n").map((l) => l.replace(/--.*$/, "")).join("\n").split(";").map((s) => s.trim()).filter(Boolean)) await (env.DB as D1Database).prepare(sql).run();
@@ -90,11 +92,16 @@ describe("discovery", () => {
     const { name, items } = parseChannel(XML);
     expect(name).toBe("Lab & Co"); expect(items[0]).toMatchObject({ id: "yt:abcdefghijk", title: "Bell <tests>", score: 42, by: "Lab & Co" });
   });
+  it("shapes papers and podcasts the browser fetched itself, and drops anything without a safe link", () => {
+    const paper = parsePapers({ results: [{ id: "https://openalex.org/W1", title: "Bell <i>tests</i>", doi: "https://doi.org/1", abstract_inverted_index: { world: [1], Hello: [0] }, cited_by_count: 3 }, { id: "http://x", title: "No https" }] });
+    expect(paper).toHaveLength(1); expect(paper[0]).toMatchObject({ id: "oa:W1", title: "Bell tests", text: "Hello world", score: 3 });
+    expect(parsePodcasts({ results: [{ trackId: 1, trackName: "A", trackViewUrl: "javascript:alert(1)" }, { trackId: 2, trackName: "B", trackViewUrl: "https://p.test", trackTimeMillis: 60000 }] })).toMatchObject([{ id: "pc:2", seconds: 60 }]);
+  });
   it("reports a source that failed instead of hiding it", async () => {
     vi.stubGlobal("fetch", async (u: string) => (String(u).includes("youtube.com") ? new Response(XML) : new Response("no", { status: 503 })));
-    const j: any = await (await get("/api/discover?q=bell&yt=UC7_gcs09iThXybpVgjHZ_7g&src=youtube,papers")).json();
+    const j: any = await (await get("/api/discover?q=bell&yt=UC7_gcs09iThXybpVgjHZ_7g&src=youtube,code")).json();
     expect(j.items.length).toBe(1);
-    expect(j.sources).toEqual([{ name: "youtube", ok: true, n: 1 }, { name: "papers", ok: false, n: 0 }]);
+    expect(j.sources).toEqual([{ name: "youtube", ok: true, n: 1 }, { name: "code", ok: false, n: 0 }]);
   });
   it("refuses an empty request and serves the page", async () => {
     expect((await get("/api/discover")).status).toBe(400);
