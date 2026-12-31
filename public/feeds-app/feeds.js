@@ -88,13 +88,13 @@ async function gather(f) {
   const direct = mine.map((name) => (phrase ? DIRECT[name](phrase) : Promise.resolve([])).then((items) => ({ items, sources: [{ name, ok: true, n: items.length }] }), () => ({ items: [], sources: [{ name, ok: false, n: 0 }] })));
   const all = await Promise.all([server, ...direct]), sources = all.flatMap((r) => r.sources);
   if (sources.length && sources.every((s) => !s.ok)) throw new Error("no source answered");
-  return { items: all.flatMap((r) => r.items), sources };
+  return { items: all.flatMap((r) => r.items), sources, judging: all[0].judging || 0 };
 }
 function load(f) {
   const hit = cache.get(f.id);
   if (hit && hit.k === sig(f) && Date.now() - hit.at < 18e5) return hit.p;
   const entry = { at: Date.now(), k: sig(f) };
-  entry.p = gather(f).then((d) => { entry.k = sig(f); if (unsure.has(f.id)) cache.delete(f.id); return d; });
+  entry.p = gather(f).then((d) => { entry.k = sig(f); if (unsure.has(f.id) || d.judging) cache.delete(f.id); return d; });
   cache.set(f.id, entry); entry.p.catch(() => cache.delete(f.id));
   return entry.p;
 }
@@ -190,6 +190,8 @@ async function feedView(f, focus = true) {
   data = got; list().innerHTML = ""; list().removeAttribute("aria-busy");
   app.querySelector(".status").innerHTML = nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : f.loan && f.asked && f.channels.length ? `We found only ${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"} for this, so some videos may be near it rather than about it. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
   draw();
+  // Some of it was still being read. Once that is done, take out what turned out to be about something else.
+  if (got.judging) setTimeout(async () => { try { const more = await load(f); if (mine !== token || !data || kind === "seen") return; data = more; draw(scrollY < 200 ? 0 : [...list().children].filter((a) => a.getBoundingClientRect().top < innerHeight).length); } catch { /* the page as it is */ } }, 6000);
   const day = Math.floor(Date.now() / 864e5), front = [...list().children].slice(0, 10).map((a) => a.dataset.id);
   edit(f, () => {
     f.last = Date.now();

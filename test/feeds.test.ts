@@ -8,6 +8,7 @@ import worker from "../src/index";
 import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
+import { letters, question, withFit } from "../src/fit";
 // @ts-expect-error plain browser module, no types
 import { DIALS, blank, learn, unlearn, forget, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
@@ -83,6 +84,40 @@ describe("each feed owns its algorithm", () => {
     expect(score(f, a, NOW).total).toBeLessThan(fresh);
   });
   it("keeps words readable", () => expect(words("Tennis matches, physics & cafés")).toEqual(["tennis", "match", "physics", "cafe"]));
+});
+
+describe("every item is read against the interest, whoever made it", () => {
+  const found = (n: number) => Array.from({ length: n }, (_, i) => item(`yt:${i}`, `Title ${i}`)) as any[];
+  const calls = { n: 0 }, ai = (say: (user: string) => string) => ({ run: async (_m: string, i: any) => { calls.n++; return { response: say(i.messages[1].content) }; } });
+  const all = async (q: string, items: any[], AI: any, wait = 2000) => { const later: Promise<unknown>[] = [], names: string[] = []; const r = await withFit(q, items, { DB: env.DB as D1Database, AI }, "", wait, (p) => later.push(p), (n) => names.push(n)); return { ...r, later, names }; };
+  it("reads letters however the model spaces them, and only for numbers it was given", () => {
+    expect([...letters("0A 1: X\n2. N, 3U 4a 77A 1A", 5)]).toEqual([[0, 2], [1, 0], [2, 1], [3, 3]]);
+  });
+  it("asks once, keeps the verdicts, and asks again only about what was skipped", async () => {
+    calls.n = 0; const AI = ai((u) => [...u.matchAll(/^(\d+)\. /gm)].map((m) => +m[1]).filter((n) => n !== 3 || calls.n > 1).map((n) => `${n}${n % 2 ? "X" : "A"}`).join(" "));
+    const a = await all("electric eels", found(6), AI); await Promise.all(a.later);
+    expect(a.items.map((i: any) => i.fit)).toEqual([2, 0, 2, undefined, 2, 0]);
+    const b = await all("Electric Eels", found(6), AI);
+    expect(calls.n).toBe(2); expect((b.items[3] as any).fit).toBe(2);
+    await all("electric eels", found(6), AI); expect(calls.n).toBe(2);
+  });
+  it("answers in time and finishes the rest for the next visitor", async () => {
+    const AI = { run: async () => { await new Promise((r) => setTimeout(r, 120)); return { response: "0A 1A" }; } };
+    const a = await all("slow eels", found(2), AI, 10); expect(a.judging).toBe(2); expect(a.items.every((i: any) => i.fit === undefined)).toBe(true);
+    await Promise.all(a.later); expect((await all("slow eels", found(2), AI)).items.every((i: any) => i.fit === 2)).toBe(true);
+  });
+  it("shows everything when the model is away", async () => {
+    const r = await all("lost eels", found(3), { run: async () => { throw new Error("5028"); } }); expect(r.items).toHaveLength(3); expect(r.names).toContain("fit_failed");
+  });
+  it("sends no sponsor text and nothing about the reader", () => {
+    const u = question("tennis", [item("yt:1", "Serve", { text: "Use code ACE for 20% off rackets" }) as any]); expect(u).toContain("Serve"); expect(u).not.toContain("ACE");
+  });
+  it("keeps another subject out of a feed even from one of its own channels, and a neighbour below what is about it", () => {
+    const f = feed({ channels: [{ id: "x", name: "Sabine" }], dials: { credible: 50, fresh: 50, hard: 50, odd: 20, fun: 50 } }), by = { by: "Sabine" };
+    const items = [item("car", "I Was Wrong About Electric Cars. Sort Of.", { ...by, fit: 0, at: "2026-12-30T00:00:00Z" }), item("near", "Quantum physics of cats", { by: "b", fit: 1, at: "2026-12-30T00:00:00Z" }), item("q", "The rule nobody could break", { ...by, fit: 2, at: "2026-06-01T00:00:00Z" })];
+    const r = rank(f, items, NOW); expect(r.map((x: any) => x.item.id)).toEqual(["q", "near"]); expect(r[0].why.join()).toContain("it is about Physics");
+    expect(rank({ ...f, sent: [{ ...items[0], sent: "Cars" }] }, items, NOW).some((x: any) => x.item.id === "car")).toBe(true);
+  });
 });
 
 describe("a shared algorithm", () => {
