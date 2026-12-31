@@ -14,6 +14,7 @@ import { isPrivatePath, robotsTxt, sitemapXml, type SitemapEntry } from "./crawl
 import operator, { mintManagedAgent } from "./operator";
 import { itemContext, type AiRunner } from "./context";
 import discover from "./discover";
+import keep, { sweepKept } from "./keep";
 import { feedsPage } from "./feeds";
 import {
   cleanTeamType,
@@ -60,6 +61,8 @@ app.route("/api/operator", operator);
 
 // Discovery for user-owned interest feeds. Public and stateless: see src/discover.ts.
 app.route("/api/discover", discover);
+// Encrypted copies of feeds for people who asked for a link. See src/keep.ts.
+app.route("/api/keep", keep);
 
 /** Fire-and-forget telemetry: never blocks the response, never fails a request. */
 function track(c: Context, work: Promise<unknown>): void {
@@ -507,6 +510,15 @@ app.post("/waitlist", async (c) => {
 const PULSE_COUNTERS = new Set([
   "landing_render",
   "landing_engage",
+  // The interest feeds at /feeds, each at most once per browser and never with an interest or an item:
+  // typed their own interest, started, played or opened something, steered (More, Not here, Send to,
+  // Algorithm), and came back on day 1 or day 7.
+  "feeds_typed",
+  "feeds_started",
+  "feeds_played",
+  "feeds_steered",
+  "feeds_back_day1",
+  "feeds_back_day7",
   "application_start",
   "follow_open",
   "feed_render",
@@ -2003,6 +2015,7 @@ app.onError((err, c) => {
 // Exported and injectable because the alternative is testing a cron by waiting half an hour.
 export async function runIngestion(env: Bindings, sync = syncConnection): Promise<void> {
   await count(env.DB, "cron_run");
+  await sweepKept(env.DB).catch((e) => console.error("keep sweep failed", String(e)));
   if (!env.SPOTIFY_CLIENT_ID) {
     await count(env.DB, "cron_no_credentials");
     console.log(JSON.stringify({ level: "error", message: "spotify sync skipped: no credentials" }));

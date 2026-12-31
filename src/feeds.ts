@@ -7,7 +7,7 @@ import { SITE_ORIGIN } from "./pages";
 export function feedsPage(): string {
   const v = encodeURIComponent(BUILD_COMMIT.slice(0, 12));
   const title = "Tuned — Your interests. Your algorithms.";
-  const desc = "Give every interest its own feed and its own algorithm. No extra accounts, and nothing you watch in one leaks into another.";
+  const desc = "Give every interest its own feed and its own algorithm. Watching never changes a feed. Only you do. No account.";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -20,8 +20,12 @@ export function feedsPage(): string {
 <meta property="og:description" content="${desc}">
 <meta property="og:url" content="${SITE_ORIGIN}/feeds">
 <meta property="og:type" content="website">
+<meta property="og:image" content="${SITE_ORIGIN}/feeds-app/og.png">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#F4F0E6">
 <link rel="icon" href="/icon-192.png">
+<link rel="modulepreload" href="/feeds-app/store.js">
+<link rel="modulepreload" href="/feeds-app/rank.js">
 <link rel="preload" href="/feeds-app/bricolage.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/feeds-app/feeds.css?v=${v}">
 </head>

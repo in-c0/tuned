@@ -1,0 +1,72 @@
+// A second home for somebody's feeds, without an account.
+//
+// Feeds live in one browser's storage, and browsers throw storage away: Safari after seven days
+// without a visit, an in-app browser whenever it likes. A person who asks to keep their feeds gets a
+// link with a random key in its fragment, which browsers never send. The page encrypts everything with
+// that key (AES-GCM) and leaves the result here under an id derived from the key. So this table holds
+// blobs nobody at Tuned can read, under names nobody can guess, for whoever holds the link.
+import { Hono } from "hono";
+import { count } from "./metrics";
+
+type Env = { Bindings: { DB: D1Database } };
+/** Base64url characters. A hundred well-used feeds are about 150 KB after compression. */
+export const MAX_BLOB = 700_000;
+export const MAX_NEW_PER_DAY = 5000;
+export const KEEP_DAYS = 400;
+
+let ready: Promise<unknown> | null = null;
+export function ensureKeep(db: D1Database) {
+  ready ??= db.prepare("CREATE TABLE IF NOT EXISTS kept_feeds (id TEXT PRIMARY KEY, rev INTEGER NOT NULL, blob TEXT NOT NULL, made_on TEXT NOT NULL DEFAULT (date('now')), used_on TEXT NOT NULL DEFAULT (date('now')))").run()
+    .catch((e) => { ready = null; throw e; });
+  return ready;
+}
+
+const keep = new Hono<Env>();
+keep.use("*", async (c, next) => { await next(); c.res.headers.set("cache-control", "no-store"); });
+const idOf = (raw: string) => (/^[0-9a-f]{64}$/.test(raw) ? raw : null);
+
+keep.get("/:id", async (c) => {
+  const id = idOf(c.req.param("id"));
+  if (!id) return c.json({ error: "not found" }, 404);
+  await ensureKeep(c.env.DB);
+  const row = await c.env.DB.prepare("UPDATE kept_feeds SET used_on = date('now') WHERE id = ? RETURNING rev, blob").bind(id).first<{ rev: number; blob: string }>();
+  return row ? c.json(row) : c.json({ error: "not found" }, 404);
+});
+
+/** Compare-and-set: a device that has not seen the latest version is told so, and merges first. */
+keep.put("/:id", async (c) => {
+  const id = idOf(c.req.param("id"));
+  if (!id) return c.json({ error: "not found" }, 404);
+  if (Number(c.req.header("content-length") ?? 0) > MAX_BLOB + 200) return c.json({ error: "too large" }, 413);
+  const b = await c.req.json<{ rev?: unknown; blob?: unknown }>().catch(() => null);
+  if (!b || typeof b.blob !== "string" || !/^[\w-]{20,}$/.test(b.blob) || !Number.isInteger(b.rev) || (b.rev as number) < 0) return c.json({ error: "bad request" }, 400);
+  if (b.blob.length > MAX_BLOB) return c.json({ error: "too large" }, 413);
+  const db = c.env.DB, rev = b.rev as number;
+  await ensureKeep(db);
+  if (rev === 0) {
+    const today = await db.prepare("SELECT COUNT(*) AS n FROM kept_feeds WHERE made_on = date('now')").first<{ n: number }>();
+    if ((today?.n ?? 0) >= MAX_NEW_PER_DAY) return c.json({ error: "busy" }, 503);
+    const made = await db.prepare("INSERT OR IGNORE INTO kept_feeds (id, rev, blob) VALUES (?, 1, ?)").bind(id, b.blob).run();
+    if (made.meta.changes) { await count(db, "feeds_kept").catch(() => {}); return c.json({ rev: 1 }); }
+  } else {
+    const row = await db.prepare("UPDATE kept_feeds SET rev = rev + 1, blob = ?, used_on = date('now') WHERE id = ? AND rev = ? RETURNING rev").bind(b.blob, id, rev).first<{ rev: number }>();
+    if (row) return c.json(row);
+  }
+  return c.json({ error: "newer version exists" }, 409);
+});
+
+/** Forget it everywhere but the devices that already have it. */
+keep.delete("/:id", async (c) => {
+  const id = idOf(c.req.param("id"));
+  if (!id) return c.json({ error: "not found" }, 404);
+  await ensureKeep(c.env.DB);
+  await c.env.DB.prepare("DELETE FROM kept_feeds WHERE id = ?").bind(id).run();
+  return c.json({ ok: true });
+});
+
+/** Called by the cron: what nobody opened for over a year is deleted, as the privacy page says. */
+export async function sweepKept(db: D1Database) {
+  await ensureKeep(db);
+  await db.prepare(`DELETE FROM kept_feeds WHERE used_on < date('now', '-${KEEP_DAYS} days')`).run();
+}
+export default keep;

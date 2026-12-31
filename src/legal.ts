@@ -1,6 +1,7 @@
 // Terms of Service + Privacy Policy — working drafts v0.1 (2026-07-29).
 // Plain-language, AU-based operator. CONTACT address is a swappable constant.
 
+import { KEEP_DAYS } from "./keep";
 import { layout, esc, BRAND, TAGLINE } from "./pages";
 
 export const LEGAL_CONTACT = "legal@justtuned.com"; // Cloudflare Email Routing → owner inbox
@@ -100,11 +101,14 @@ export function privacyPage(): string {
   </ul>
   <p>We do not use advertising trackers or analytics cookies (the site stores only small UI preferences in your browser),
   and we do not collect payment information.</p>
-  <p><b>Interest feeds</b> (<a href="/feeds">/feeds</a>) are kept in your own browser: their settings, what they have learned and what
-  you opened are never sent to us. To fill a feed, your browser asks our server for its search phrase and the public YouTube channels it lists;
-  we pass those to the sources named on the page, cache the public results for up to 30 minutes, and do not link them to you. For research papers and
+  <p><b>Interest feeds</b> (<a href="/feeds">/feeds</a>) are kept in your own browser: their settings, what you taught them and what
+  you opened. To fill a feed, your browser sends our server its search phrase and the public YouTube channels it lists;
+  we pass those to the sources named on the page and cache the public results for up to 30 minutes. For an interest we have no channels for, an AI model
+  run by our hosting provider suggests some from the phrase; we keep the phrase and the channels found, without anything about who asked. For research papers and
   podcasts your browser asks OpenAlex and Apple directly, with the search phrase only. Thumbnails load
-  from the source, and videos play in YouTube's privacy-enhanced player.</p>
+  from the source, and videos play in YouTube's privacy-enhanced player. We count, without identifying you, how many browsers reach a step such as starting a feed or coming back the next day.</p>
+  <p><b>If you ask for a link to your feeds</b>, your browser encrypts them and we store the result. The key is in the part of the link that is never sent to us,
+  so we cannot read them; anyone you give the link to can. You can delete that copy from the same place you made it, and we delete copies nobody has opened for ${KEEP_DAYS} days.</p>
 
   <h2>How we use it</h2>
   <p>To operate the service, review membership applications, and contact you about your application, membership, or

@@ -15,6 +15,9 @@
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { count, isBot } from "./metrics";
+import { traitsOf } from "./catalog";
+import { channelsFor, rememberedTraits } from "./interest-channels";
+import type { AiRunner } from "./context";
 
 export type Found = {
   id: string;
@@ -29,12 +32,16 @@ export type Found = {
   /** Source-native popularity (views, citations, stars, points). 0 when the source gives none. */
   score: number;
   seconds: number;
+  /** Credibility, challenge, entertainment of the maker, 0-9 each; absent when nobody judged it. */
+  t?: string;
+  /** One of the maker's most watched, rather than one of the newest. */
+  top?: 1;
 };
 
-type Env = { Bindings: { DB: D1Database; YOUTUBE_API_KEY?: string } };
+type Env = { Bindings: { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string } };
 const UA = { "user-agent": "Tuned/1.0 (+https://justtuned.com)" };
 const CACHE_SECONDS = 1800;
-export const SOURCES = ["youtube", "code", "discussions"] as const;
+export const SOURCES = ["youtube", "shorts", "code", "discussions"] as const;
 type Source = (typeof SOURCES)[number];
 export const MAX_CHANNELS = 10;
 
@@ -76,7 +83,7 @@ export function parseChannel(xml: string): { name: string; items: Found[] } {
       title: clip(unxml(e.match(/<title>([\s\S]*?)<\/title>/)?.[1] ?? ""), 200),
       url: `https://www.youtube.com/watch?v=${vid}`,
       by: name,
-      text: clip(unxml(e.match(/<media:description>([\s\S]*?)<\/media:description>/)?.[1] ?? ""), 400),
+      text: clip(unxml(e.match(/<media:description>([\s\S]*?)<\/media:description>/)?.[1] ?? ""), 200),
       thumb: `https://i.ytimg.com/vi/${vid}/hqdefault.jpg`,
       at: iso(e.match(/<published>(.*?)<\/published>/)?.[1]),
       score: num(e.match(/<media:statistics views="(\d+)"/)?.[1]),
@@ -92,12 +99,44 @@ async function getJson(url: string, headers: Record<string, string> = {}): Promi
   return r.json();
 }
 
-async function youtube(q: string, channels: string[], key?: string): Promise<Found[]> {
-  const jobs = channels.map(async (id) => {
-    const r = await fetch(`https://www.youtube.com/feeds/videos.xml?channel_id=${id}`, { headers: UA, signal: AbortSignal.timeout(8000) });
-    if (!r.ok) throw new Error(String(r.status));
-    return parseChannel(await r.text()).items;
-  });
+/** YouTube publishes a feed per playlist, and every channel has automatic ones: UULF is its videos
+ *  without Shorts, UULP its most watched, UUSH its Shorts. A channel without one answers 404, which
+ *  means "none", not "broken". */
+const LANES = { new: "UULF", top: "UULP", shorts: "UUSH" } as const;
+async function lane(id: string, which: keyof typeof LANES): Promise<Found[]> {
+  const r = await fetch(`https://www.youtube.com/feeds/videos.xml?playlist_id=${LANES[which]}${id.slice(2)}`, {
+    headers: UA, signal: AbortSignal.timeout(8000),
+    // Shared by everybody who has the channel, so ten thousand visitors are not ten thousand requests.
+    cf: { cacheEverything: true, cacheTtlByStatus: { "200-299": CACHE_SECONDS, "404": 86400, "500-599": 0 } },
+  } as RequestInit);
+  if (r.status === 404) return [];
+  if (!r.ok) throw new Error(String(r.status));
+  const { items } = parseChannel(await r.text());
+  return which === "top" ? items.map((i) => ({ ...i, top: 1 as const })) : items;
+}
+
+async function shorts(channels: string[]): Promise<Found[]> {
+  return settle(channels.map((id) => lane(id, "shorts")));
+}
+
+/** Some of a list of upstream calls failing is normal; all of them failing is an outage. */
+async function settle(jobs: Promise<Found[]>[]): Promise<Found[]> {
+  if (!jobs.length) return [];
+  const done = await Promise.allSettled(jobs);
+  const ok = done.filter((d): d is PromiseFulfilledResult<Found[]> => d.status === "fulfilled");
+  if (!ok.length) throw new Error("all channels failed");
+  return ok.flatMap((d) => d.value);
+}
+
+async function youtube(q: string, channels: string[], db: D1Database, key?: string): Promise<Found[]> {
+  const traits = new Map<string, string>();
+  for (const id of channels) { const t = traitsOf(id); if (t) traits.set(id, t); }
+  const unknown = channels.filter((id) => !traits.has(id));
+  if (unknown.length) for (const [id, t] of await rememberedTraits(db, unknown)) traits.set(id, t);
+  const jobs = channels.flatMap((id) => (["new", "top"] as const).map(async (w) => {
+    const t = traits.get(id);
+    return (await lane(id, w)).map((i) => (t ? { ...i, t } : i));
+  }));
   // With a Data API key an interest also discovers videos from channels nobody added. Without one
   // this lane is exactly the channels the interest lists, and the page says so.
   if (key && q) {
@@ -113,11 +152,8 @@ async function youtube(q: string, channels: string[], key?: string): Promise<Fou
       )
     );
   }
-  if (!jobs.length) return [];
-  const done = await Promise.allSettled(jobs);
-  const ok = done.filter((d): d is PromiseFulfilledResult<Found[]> => d.status === "fulfilled");
-  if (!ok.length) throw new Error("all channels failed");
-  return ok.flatMap((d) => d.value);
+  // The newest and the most watched overlap; the first of the two stands.
+  return (await settle(jobs)).filter((i, n, all) => all.findIndex((x) => x.id === i.id) === n);
 }
 
 async function code(q: string): Promise<Found[]> {
@@ -132,7 +168,7 @@ async function discussions(q: string): Promise<Found[]> {
   const d = await getJson(`https://hn.algolia.com/api/v1/search?tags=story&hitsPerPage=20&numericFilters=points%3E10&query=${encodeURIComponent(q)}`);
   return (d.hits ?? []).map((h: any): Found => ({
     id: `hn:${h.objectID}`, kind: "discussion", source: "Hacker News", title: clip(h.title, 200), url: `https://news.ycombinator.com/item?id=${encodeURIComponent(h.objectID)}`,
-    by: `${num(h.points)} points, ${num(h.num_comments)} comments`, text: clip(String(h.story_text ?? "").replace(/<[^>]+>/g, " "), 300), thumb: "", at: iso(h.created_at), score: num(h.points), seconds: 0,
+    by: "", text: clip(String(h.story_text ?? "").replace(/<[^>]+>/g, " "), 300), thumb: "", at: iso(h.created_at), score: num(h.points), seconds: 0,
   }));
 }
 
@@ -153,13 +189,14 @@ discover.get("/", async (c) => {
   const src = SOURCES.filter((s) => want.has(s));
   if (!q && !channels.length) return c.json({ error: "q or yt required" }, 400);
 
-  const cacheKey = new Request(`https://cache.justtuned.com/discover/3?${new URLSearchParams({ q: q.toLowerCase(), yt: [...channels].sort().join(","), src: src.join(",") })}`);
+  const cacheKey = new Request(`https://cache.justtuned.com/discover/4?${new URLSearchParams({ q: q.toLowerCase(), yt: [...channels].sort().join(","), src: src.join(",") })}`);
   const cache = (caches as unknown as { default: Cache }).default;
   const hit = await cache.match(cacheKey);
   if (hit) return new Response(hit.body, hit);
 
   const run: Record<Source, () => Promise<Found[]>> = {
-    youtube: () => youtube(q, channels, c.env.YOUTUBE_API_KEY),
+    youtube: () => youtube(q, channels, c.env.DB, c.env.YOUTUBE_API_KEY),
+    shorts: () => shorts(channels),
     code: () => (q ? code(q) : Promise.resolve([])),
     discussions: () => (q ? discussions(q) : Promise.resolve([])),
   };
@@ -174,6 +211,17 @@ discover.get("/", async (c) => {
   // A partial answer is served but kept briefly, so one upstream hiccup is not pinned for half an hour.
   res.headers.set("cache-control", `public, max-age=${allOk ? CACHE_SECONDS : 60}`);
   if (items.length) track(c, cache.put(cacheKey, res.clone()));
+  return res;
+});
+
+/** The channels an interest starts from, so a person never has to know one. See interest-channels.ts. */
+discover.get("/channels", async (c) => {
+  track(c, count(c.env.DB, `discover_interest${bot(c)}`));
+  const q = cleanQuery(c.req.query("q"));
+  if (q.length < 2) return c.json({ error: "q required" }, 400);
+  const found = await channelsFor(q, c.env);
+  const res = c.json(found);
+  res.headers.set("cache-control", found.channels.length ? "public, max-age=3600" : "no-store");
   return res;
 });
 
