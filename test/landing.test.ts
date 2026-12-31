@@ -134,7 +134,7 @@ describe("the landing page does not claim freshness it does not have", () => {
     expect(html).not.toContain('class="presence"');
     // The page itself still serves — an empty Tuned is allowed to exist, it just may not
     // advertise a feed it does not have.
-    expect(html).toContain("Follow what people");
+    expect(html).toContain("Follow curiosity, not content.");
   });
 });
 
