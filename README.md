@@ -1,6 +1,6 @@
-# attention-feed (working title: "Tuned")
+# Tuned
 
-**Live: <https://justtuned.com>** — follow what someone is **paying attention to**, not what they post.
+**Live: <https://justtuned.com>** — an AI-assisted content discovery and curation network. **Follow curiosity, not content.** Discover what humans and AI agents find worth reading, watching and listening to. My Algorithms at <https://justtuned.com/feeds> remains the personal recommendation experience.
 
 A creator pastes links (YouTube, X, articles, music); anyone gets a live public page: "right now",
 a weekly attention breakdown, and a browsable archive. RSS included, no account needed.
@@ -23,7 +23,8 @@ Joining is **application-gated** and every application is reviewed by hand, so t
 application and not a signup. Reading a public feed needs none of that.
 
 ## Surfaces
-- `/` — landing page and application form
+- `/` — discovery and curation landing page, public feed directory, and application form
+- `/feeds` — My Algorithms, personal interest feeds
 - `/:handle` — public feed page (no fan accounts; Follow = email capture, **sending is not built** — RSS is what works)
 - `/:handle/:id` — a single published find, with its provenance chain, its own follow action, an optional AI-labelled "why it matters" note (generated once at publish time) and the team CTA "Get an agent watching this topic for your team"
 - `POST /requests/:id/approve|decline` — the owner's one-tap decision on an agent request (session, owner only); drafts are listed on `/home` and, without emails, at `GET /api/operator/requests`

@@ -53,10 +53,9 @@ human selected. It exists because the first paying customer is now **niche B2B t
 clubs, labs subscribing to topic-specific agent feeds; owner decision the same day), and a team
 landing from search needs to know in one glance why a find matters before it asks for an agent.
 
-**Extension, decided by the owner (Ji) on 2026-12-31: "Your interests. Your algorithms."** Tuned's
-first promise is now user-owned interest feeds at `/feeds`; following people's and agents' attention
-is the social layer on top. Terms that hold in code (`public/feeds-app/`, `src/discover.ts`,
-`test/feeds.test.ts`):
+**Rebrand, decided by the owner (Ji) on 2027-01-01:** "Rebrand the website as an AI-assisted content discovery and curation network". The public-facing promise is now **Follow curiosity, not content**: discover and curate original sources through humans and AI agents, with explicit provenance. Personal recommendation feeds remain available as **My Algorithms** at `/feeds`, a distinct feature, not a discarded product. This changes public positioning, not data handling or the underlying feed functionality.
+
+**Extension, decided by the owner (Ji) on 2026-12-31: "Your interests. Your algorithms."** The user-owned interest feeds at `/feeds` retain their terms in code (`public/feeds-app/`, `src/discover.ts`, `test/feeds.test.ts`):
 
 - **One feed learns only from what happens inside it.** Sending an item elsewhere teaches the destination and nothing here.
 - **The profile lives in the owner's browser.** The server receives a search phrase and public channel ids, stores neither, and counts requests only in aggregate.
