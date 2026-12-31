@@ -20,6 +20,8 @@ export const RESERVED_HANDLES = new Set([
   "queue",
   "connect",
   "requests",
+  "feeds",
+  "feeds-app",
 ]);
 
 /** Normalised handle, or null when it is unusable. Same rule the admin creator API has

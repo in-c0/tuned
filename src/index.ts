@@ -13,6 +13,8 @@ import { RESERVED_HANDLES, ownerHandle, ownerMemberId } from "./handles";
 import { isPrivatePath, robotsTxt, sitemapXml, type SitemapEntry } from "./crawl";
 import operator, { mintManagedAgent } from "./operator";
 import { itemContext, type AiRunner } from "./context";
+import discover from "./discover";
+import { feedsPage } from "./feeds";
 import {
   cleanTeamType,
   cleanTopic,
@@ -55,6 +57,9 @@ app.use("*", async (c, next) => {
 // Agent operator control plane — one owner-scoped credential, bounded authority, and
 // fail-closed (503) while AGENT_OPERATOR_KEY is unset. See src/operator.ts.
 app.route("/api/operator", operator);
+
+// Discovery for user-owned interest feeds. Public and stateless: see src/discover.ts.
+app.route("/api/discover", discover);
 
 /** Fire-and-forget telemetry: never blocks the response, never fails a request. */
 function track(c: Context, work: Promise<unknown>): void {
@@ -251,6 +256,13 @@ app.get("/", async (c) => {
     demo = { creator: demoCreator, items };
   }
   return c.html(landingPage(results, demo));
+});
+
+// ---------- interest feeds ----------
+// One shell for everybody: the feeds themselves live in the visitor's browser (src/feeds.ts).
+app.get("/feeds", (c) => {
+  track(c, count(c.env.DB, `feeds_view${botSuffix(c)}`));
+  return c.html(feedsPage());
 });
 
 // ---------- agent request (from a find page) ----------
@@ -589,6 +601,7 @@ app.get("/sitemap.xml", async (c) => {
   ).all<{ id: number; handle: string; lastmod: string }>();
   const entries: SitemapEntry[] = [
     { path: "/", lastmod: newest },
+    { path: "/feeds" },
     ...results.map((r) => ({ path: `/${r.handle}`, lastmod: r.lastmod })),
     ...itemRows.map((r) => ({ path: `/${r.handle}/${r.id}`, lastmod: r.lastmod })),
     { path: "/terms" },

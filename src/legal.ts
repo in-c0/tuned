@@ -100,6 +100,10 @@ export function privacyPage(): string {
   </ul>
   <p>We do not use advertising trackers or analytics cookies (the site stores only small UI preferences in your browser),
   and we do not collect payment information.</p>
+  <p><b>Interest feeds</b> (<a href="/feeds">/feeds</a>) are kept in your own browser: their settings, what they have learned and what
+  you opened are never sent to us. To fill a feed, your browser asks our server for its search phrase and the public YouTube channels it lists;
+  we pass those to the sources named on the page, cache the public results for up to 30 minutes, and do not link them to you. Thumbnails load
+  from the source, and videos play in YouTube's privacy-enhanced player.</p>
 
   <h2>How we use it</h2>
   <p>To operate the service, review membership applications, and contact you about your application, membership, or

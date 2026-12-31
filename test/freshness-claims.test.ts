@@ -241,11 +241,11 @@ describe("the landing page's search snippet does not claim a freshness the site 
     expect(metaContent(staleHtml, "description")).toBe(metaContent(freshHtml, "description"));
   });
 
-  it("leaves the contrastive og:description alone — it never asserted a currency", async () => {
+  it("states the og:description chosen on 2026-12-31 — it never asserted a currency", async () => {
     const id = await creator("wearables");
     await item(id, ago(STALE_HOURS));
     const html = await get("/");
-    expect(metaContent(html, "og:description")).toBe("Follow what people pay attention to — not what they post.");
+    expect(metaContent(html, "og:description")).toBe("Give every interest its own feed that learns only from what you do inside it.");
   });
 });
 
