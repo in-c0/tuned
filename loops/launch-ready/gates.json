@@ -1,0 +1,129 @@
+{
+ "profile": "outcome",
+ "goal": "before we fix the ad, we need to fix the app. iterate until assembled TOE approves the app end-to-end for launch-ready with a very high overall score and confidence for target metrics.",
+ "finish": "A stranger with an interest nobody prepared gets a feed of videos worth watching within a minute, steers it, and finds it better and intact when they come back.",
+ "contract": "contract.json",
+ "target": "in-c0/tuned:public/feeds-app",
+ "count": {
+  "what": "browsers that started a feed (feeds_started, ops/metrics/latest.json)",
+  "run": [
+   "node",
+   "count.mjs"
+  ]
+ },
+ "checks": [
+  {
+   "id": "typed-interest",
+   "kind": "job",
+   "run": [
+    "python3",
+    "checks/typed-interest.py"
+   ]
+  },
+  {
+   "id": "first-five-minutes",
+   "kind": "job",
+   "run": [
+    "python3",
+    "checks/first-five-minutes.py"
+   ]
+  },
+  {
+   "id": "isolation",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/isolation.py"
+   ]
+  },
+  {
+   "id": "restore",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/restore.py"
+   ]
+  },
+  {
+   "id": "two-tabs",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/two-tabs.py"
+   ]
+  },
+  {
+   "id": "bad-state",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/bad-state.py"
+   ]
+  },
+  {
+   "id": "privacy",
+   "kind": "safety",
+   "run": [
+    "python3",
+    "checks/privacy.py"
+   ]
+  },
+  {
+   "id": "dials-work",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/dials-work.py"
+   ]
+  },
+  {
+   "id": "not-here-fair",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/not-here-fair.py"
+   ]
+  },
+  {
+   "id": "never-words",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/never-words.py"
+   ]
+  },
+  {
+   "id": "undo",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/undo.py"
+   ]
+  },
+  {
+   "id": "fits",
+   "kind": "function",
+   "run": [
+    "python3",
+    "checks/fits.py"
+   ]
+  }
+ ],
+ "checks_by": "checks-writer",
+ "frozen": [
+  "count.mjs",
+  "checks/common.py",
+  "checks/typed-interest.py",
+  "checks/first-five-minutes.py",
+  "checks/isolation.py",
+  "checks/restore.py",
+  "checks/two-tabs.py",
+  "checks/bad-state.py",
+  "checks/privacy.py",
+  "checks/dials-work.py",
+  "checks/not-here-fair.py",
+  "checks/never-words.py",
+  "checks/undo.py",
+  "checks/fits.py"
+ ]
+}
