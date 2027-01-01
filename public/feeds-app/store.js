@@ -9,7 +9,7 @@ const KEEP = "tuned.keep.v1";
 export const SOURCE_IDS = ["youtube", "shorts", "papers", "podcasts", "code", "discussions"];
 /** A feed learns from its last MAX_LESSONS lessons. */
 const MAX_LOG = 300, MAX_DONE = 4000, MAX_LESSONS = 500;
-const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", "people", "pub", ...DIALS.map(([k]) => `dial:${k}`)];
+const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", "people", "pub", "yt", ...DIALS.map(([k]) => `dial:${k}`)];
 const readSetting = (f, k) => (k.startsWith("dial:") ? f.dials[k.slice(5)] : f[k]);
 const writeSetting = (f, k, v) => { if (k.startsWith("dial:")) f.dials[k.slice(5)] = v; else f[k] = v; };
 
@@ -56,9 +56,11 @@ export function cleanFeed(f) {
   // Public Tuned feeds followed in here, and the page its owner made public from it, with the key to change it.
   const people = list(o.people).filter((p, i, all) => /^(@[a-z0-9_-]{2,30}|c:[\w-]{12})$/.test(p?.ref) && all.findIndex((x) => x?.ref === p.ref) === i).slice(0, 12).map((p) => ({ ref: p.ref, name: text(p.name, 80) || p.ref }));
   const pub = /^[\w-]{12}$/.test(o.pub?.id) && /^[\w-]{24}$/.test(o.pub?.secret) ? { id: o.pub.id, secret: o.pub.secret, curator: text(o.pub.curator, 40), picks: list(o.pub.picks).filter((x) => /^yt:[\w-]{11}$/.test(x)).slice(0, 60) } : null;
+  // The YouTube channel its owner keeps for this interest. No key: named by hand, so YouTube's picker asks.
+  const yt = text(o.yt?.name, 80) ? { key: /^[0-9a-f]{24}$/.test(o.yt.key) ? o.yt.key : "", name: text(o.yt.name, 80), handle: text(o.yt.handle, 60) } : null;
   const liked = list(o.liked).map((l) => { const item = cleanItem(l?.item); return item && { item, at: time(l.at) || 1 }; }).filter(Boolean).slice(0, 120);
   return {
-    people, pub, liked,
+    people, pub, yt, liked,
     id: o.id, name, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#F2B705", query: text(o.query, 80), more: text(o.more, 200), less: text(o.less, 200), dials,
     src: SOURCE_IDS.filter((s) => list(o.src).includes(s)), channels, set: numbers(o.set, 1e14), lessons,
     profile: { ...taught(lessons), done: Object.fromEntries(done), back: numbers(p.back, 1e14), shown },
