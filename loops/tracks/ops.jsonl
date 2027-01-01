@@ -1,2 +1,3 @@
 {"at":"2026-12-31T11:20:28.718Z","state":"moving","now":"broken sources, refused and failed lookups are counted by name; nothing alerts on them yet","next":"watch source_failed after the ad starts","session":"builder"}
 {"at":"2026-12-31T15:12:00.660Z","state":"moving","now":"counters for ad visitors and stand-in models","next":"one alert on interest_failed, interest_capped and source_failed","session":"builder"}
+{"at":"2027-01-01T03:07:53.018Z","state":"moving","now":"reported pages hide themselves; list and restore with the admin key","next":"an alert when a page is reported","session":"builder","value":0,"count":"pages reported by strangers","evidence":"ops/metrics/latest.json"}
