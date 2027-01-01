@@ -93,7 +93,7 @@ async function read(q: string, items: Found[], env: Env, sentence: boolean): Pro
 
 /** Add a verdict to every item that has one by the time `wait` is over. What is still being read then is
  *  finished in the background (`later`), for the next request. */
-export async function withFit(q: string, items: Found[], env: Env, address: string, wait: number, later: (p: Promise<unknown>) => void, seen: (name: string) => void = () => {}): Promise<{ items: Found[]; judging: number }> {
+export async function withFit(q: string, items: Found[], env: Env, address: string, wait: number, later: (p: Promise<unknown>) => void, seen: (name: string) => void = () => {}, enough = Infinity): Promise<{ items: Found[]; judging: number }> {
   if (!q || !items.length) return { items, judging: 0 };
   const sentence = !!(await intentOf(q, env)), interest = `${sentence ? "s1" : V}|${q.toLowerCase()}`;
   let fits = new Map<string, number>(), judging = 0;
@@ -105,16 +105,17 @@ export async function withFit(q: string, items: Found[], env: Env, address: stri
       if (address && !(await underDailyLimit(env.DB, `fit:${address}`, MAX_READS_PER_ADDRESS, groups.length))) seen("fit_limited");
       else if (!(await underDailyLimit(env.DB, "fit", MAX_GROUPS_PER_DAY, groups.length))) seen("fit_capped");
       else {
+        let ring = () => {}; const plenty = new Promise<boolean>((r) => { ring = () => { if (fits.size >= enough) r(true); }; });
         const work = Promise.all(groups.map(async (g) => {
           try {
             const r = await read(q, g, env, sentence);
-            for (const [id, f] of r) fits.set(id, f);
+            for (const [id, f] of r) fits.set(id, f); ring();
             await env.DB.batch(r.map(([id, f]) => env.DB.prepare("INSERT OR REPLACE INTO item_fit (interest, id, fit) VALUES (?, ?, ?)").bind(interest, id, f)));
           } catch (e) { seen("fit_failed"); console.error("fit", String((e as Error)?.message ?? e)); }
         }));
         later(work);
         let clock: ReturnType<typeof setTimeout> | undefined;
-        const late = await Promise.race([work.then(() => false), new Promise<boolean>((r) => { clock = setTimeout(() => r(true), wait); })]);
+        const late = await Promise.race([work.then(() => false), plenty, new Promise<boolean>((r) => { clock = setTimeout(() => r(true), wait); })]);
         clearTimeout(clock!);
         if (late) judging = unread.filter((i) => !fits.has(i.id)).length;
       }

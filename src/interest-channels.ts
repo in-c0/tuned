@@ -162,11 +162,17 @@ async function within<T>(jobs: Promise<T>[], ms: number, first = false): Promise
 /** One line, whatever a channel put in its title. */
 export const line = (s: string) => s.replace(/[\s\u2028\u2029]+/g, " ").trim();
 
-async function remembered(q: string, ai: AiRunner, looked_: Looked): Promise<Seen[]> {
+/** For a sentence, the places where such a thing would be found, whatever else they cover: a seminar on one question is on an institute's
+ *  channel, which is about a hundred others. Its videos are read one by one afterwards (pool.ts), so the channel itself need not pass. */
+export async function recall(q: string, env: Env): Promise<Channel[]> {
+  if (!env.AI) return [];
+  return (await remembered(q, env.AI, { named: 0, real: 0, kept: 0 }, true)).slice(0, 12).map(({ id, name }) => ({ id, name }));
+}
+async function remembered(q: string, ai: AiRunner, looked_: Looked, places = false): Promise<Seen[]> {
   const system = "You know YouTube well. Reply with only a JSON array of objects like {\"name\":\"Bonsai Empire\",\"handle\":\"BonsaiEmpire\"}: YouTube channels, each with its @handle without the @. Every one is checked afterwards, so include those you only half remember rather than stopping short.";
-  const want = (who: string) => `Up to 16 channels that make regular long videos specifically about this interest: ${who}. Different creators. If the interest is written in a language other than English, prefer channels in that language.\nInterest: ${JSON.stringify(q)}`;
+  const want = (who: string) => `${places ? `Up to 16 YouTube channels where somebody would find this: ${who}. They may cover much else besides. Different ones.` : `Up to 16 channels that make regular long videos specifically about this interest: ${who}. Different creators.`} If the interest is written in a language other than English, prefer channels in that language.\nInterest: ${JSON.stringify(q)}`;
   // Two questions at once: one list alone tends to be the same few famous names, or none for a narrow interest.
-  const kinds = ["the best known, best first", "specialists, practitioners, teachers, shops, museums, clubs and associations, large or small"];
+  const kinds = places ? ["institutes, university departments, schools, workshops, societies and conference series that put their talks, courses and demonstrations online", "researchers, professionals and teachers who know it first hand and lecture or demonstrate at length"] : ["the best known, best first", "specialists, practitioners, teachers, shops, museums, clubs and associations, large or small"];
   const began = Date.now(), short = (model: string) => model.split("/").pop()!;
   let lists: unknown[][] = [];
   const rounds = [[[PROPOSERS[0], kinds[0]], [PROPOSERS[0], kinds[1]], [PROPOSERS[1], kinds[1]]], ...STAND_INS.map((m) => kinds.map((k) => [m, k])), [[MODEL, kinds[0]]]];
@@ -194,10 +200,10 @@ async function remembered(q: string, ai: AiRunner, looked_: Looked): Promise<See
   return seen;
 }
 
-async function propose(q: string, env: Env, looked_: Looked, search = true): Promise<Channel[]> {
+async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]> {
   if (!env.AI) throw new CouldNotLook("no model");
   let seen: Seen[] = [];
-  if (search && env.YOUTUBE_API_KEY && await maySearch(env.DB)) try {
+  if (env.YOUTUBE_API_KEY && await maySearch(env.DB)) try {
     const ids = await searched(q, env.YOUTUBE_API_KEY);
     seen = (await Promise.all(ids.map((id) => published(id)))).filter((c): c is Seen => !!c && c !== "unsure");
     looked_.named = ids.length; looked_.by = "youtube-search";
@@ -238,7 +244,7 @@ export async function channelsFor(q: string, env: Env, address = "", seen: (name
     if (!may) { seen("interest_limited"); return { channels: had?.channels ?? [], by: had ? "model" : "busy", ...(known ? { intent: shown(known) } : {}) }; }
     const intent = known ?? await intentOf(q, env);
     if (intent) {
-      const pool = await deepen(q, intent, env, address, later, seen, async () => (await plainChannels(intent.subject, env, "", seen, false)).channels) ?? had;
+      const pool = await deepen(q, intent, env, address, later, seen, () => recall(intent.subject, env).catch(() => [])) ?? had;
       if (pool && (pool.channels.length || pool.items.length)) return { channels: pool.channels, by: "model", intent: shown(intent) };
       // No search today: makers from memory, for the subject in the field's own words.
       const plain = await plainChannels(intent.subject, env, "", seen);
@@ -247,7 +253,7 @@ export async function channelsFor(q: string, env: Env, address = "", seen: (name
   }
   return plainChannels(q, env, address, seen);
 }
-async function plainChannels(q: string, env: Env, address: string, seen: (name: string) => void, search = true): Promise<Answer> {
+async function plainChannels(q: string, env: Env, address: string, seen: (name: string) => void): Promise<Answer> {
   const listed = lookup(q.toLowerCase());
   // The number goes up when answers are found in a better way, so that old ones are asked again.
   const phrase = `9|${q.toLowerCase()}`;
@@ -263,7 +269,7 @@ async function plainChannels(q: string, env: Env, address: string, seen: (name: 
     else if (address && !(await underDailyLimit(env.DB, `look:${address}`, MAX_LOOKUPS_PER_ADDRESS))) { unsure = true; seen("interest_limited"); }
     else if (!(await mayAsk(env.DB))) { unsure = true; seen("interest_capped"); }
     else {
-      const now = await propose(q, env, (looked = { named: 0, real: 0, kept: 0 }), search);
+      const now = await propose(q, env, (looked = { named: 0, real: 0, kept: 0 }));
       // A model that stopped answering is noticed here and not weeks later.
       if (looked.not) seen("interest_standin");
       found = [...now, ...found.filter((c) => !now.some((n) => n.id === c.id))].slice(0, 9);
