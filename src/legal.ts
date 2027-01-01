@@ -53,6 +53,10 @@ export function termsPage(): string {
   us a non-exclusive, worldwide licence to host and display that feed. You can hide or delete any item at any time,
   and your feed is available via open RSS.</p>
 
+  <p><b>Pages made from an interest feed.</b> Anyone can publish a page from <a href="/feeds">/feeds</a>, without an account.
+  Others may follow it and may copy how the feed chooses. Only the browser that made a page can change it or take it down.
+  We may hide or remove a page that breaks these terms, and one that several people report is hidden until we have looked at it.</p>
+
   <h2>6. Acceptable use</h2>
   <ul>
     <li>Share only content that is lawful for you to share, and only in ways that respect others' rights.</li>
@@ -109,6 +113,11 @@ export function privacyPage(): string {
   from the source, and videos play in YouTube's privacy-enhanced player. We count, without identifying you, how many browsers reach a step such as starting a feed or coming back the next day, and how many of those an ad of ours sent.</p>
   <p><b>If you ask for a link to your feeds</b>, your browser encrypts them and we store the result. The key is in the part of the link that is never sent to us,
   so we cannot read them; anyone you give the link to can. You can delete that copy from the same place you made it: its content is erased and the link stops working on every device. We delete copies nobody has opened for ${KEEP_DAYS} days. To stop abuse, requests are counted per network address: for a minute by our hosting provider, and for the day by us under a scrambled name that cannot be turned back into the address and is deleted the next day.</p>
+
+  <p><b>If you publish a page</b>, we store what the page shows: the videos you ticked and when, the name you typed, if any, and how that feed chooses
+  (its name, words, dials, sources and channels). What you watched, what you taught the feed and your other feeds stay in your browser.
+  Anyone with the link can see the page, follow it or copy how it chooses. Taking it down erases all of that from our database, but not a copy somebody already made.
+  When you follow a page, our server receives its address and your feed's search phrase; we do not keep a list of who follows what.</p>
 
   <h2>How we use it</h2>
   <p>To operate the service, review membership applications, and contact you about your application, membership, or

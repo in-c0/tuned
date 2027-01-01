@@ -10,7 +10,7 @@ import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
 import { letters, question, withFit } from "../src/fit";
 // @ts-expect-error plain browser module, no types
-import { DIALS, blank, learn, unlearn, forget, rank, score, portable, words } from "../public/feeds-app/rank.js";
+import { DIALS, blank, learn, unlearn, forget, knew, isBasic, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
 import { STARTERS } from "../public/feeds-app/starters.js";
 // @ts-expect-error plain browser module, no types
@@ -117,6 +117,61 @@ describe("every item is read against the interest, whoever made it", () => {
     const items = [item("car", "I Was Wrong About Electric Cars. Sort Of.", { ...by, fit: 0, at: "2026-12-30T00:00:00Z" }), item("near", "Quantum physics of cats", { by: "b", fit: 1, at: "2026-12-30T00:00:00Z" }), item("q", "The rule nobody could break", { ...by, fit: 2, at: "2026-06-01T00:00:00Z" })];
     const r = rank(f, items, NOW); expect(r.map((x: any) => x.item.id)).toEqual(["q", "near"]); expect(r[0].why.join()).toContain("it is about Physics");
     expect(rank({ ...f, sent: [{ ...items[0], sent: "Cars" }] }, items, NOW).some((x: any) => x.item.id === "car")).toBe(true);
+  });
+});
+
+describe("a feed knows how far its owner is", () => {
+  const basic = (id: string) => item(id, `Quantum physics for beginners ${id}`), deep = item("deep", "Quantum physics: decoherence in ion traps");
+  it("puts beginner pieces later the more of them were already known, here only", () => {
+    const f = feed({ id: "feeda1" }), other = feed({ id: "feedb1" }), at = (x: any) => rank(x, [basic("one"), basic("two"), deep], NOW).map((r: any) => r.item.id).indexOf("deep"), gap = (x: any) => score(x, deep, NOW).total - score(x, basic("one"), NOW).total;
+    const before = gap(f); knew(f, basic("x")); knew(f, basic("y")); expect(gap(f) - before).toBeCloseTo(1.6); expect(at(f)).toBe(0); expect(gap(other)).toBeCloseTo(before);
+    expect(cleanFeed(JSON.parse(JSON.stringify(f))).profile.basics).toBe(2); expect(JSON.stringify(portable(f))).not.toContain("basics");
+  });
+  it("learns nothing from Known on anything else, and can take it back or forget it", () => {
+    const f = feed({ id: "feeda1" }); expect(knew(f, deep)).toBe(false); expect(f.profile.basics ?? 0).toBe(0);
+    knew(f, basic("x")); unlearn(f, basic("x"), 0); expect(f.profile.basics).toBe(0); knew(f, basic("y")); forget(f, "basics", "basics"); expect(cleanFeed(f).profile.basics).toBe(0);
+    expect(isBasic({ title: "The 1010 problem" })).toBe(false); expect(isBasic({ title: "Pottery 101" })).toBe(true);
+  });
+});
+
+describe("a page somebody publishes", () => {
+  const A = "yt:aaaaaaaaaaa", B = "yt:bbbbbbbbbbb", GONE = "yt:ggggggggggg";
+  const oembed = () => vi.stubGlobal("fetch", async (u: string) => (String(u).includes("ggggggggggg") ? new Response("no", { status: 404 }) : Response.json({ title: "Real title <b>", author_name: "Real maker" })));
+  const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
+    const ctx = createExecutionContext(), r = await worker.fetch(new Request(`https://justtuned.com${path}`, { method, headers: { "content-type": "application/json", origin: "https://justtuned.com", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), env as any, ctx); await waitOnExecutionContext(ctx); return r;
+  };
+  const algo = { name: "Clay <script>", color: "#112233", query: "pottery", more: "glaze", less: "", dials: { fun: 15 }, src: ["youtube", "evil"], channels: [{ id: "UC" + "a".repeat(22), name: "Potter" }], profile: { taught: "private lesson" }, sent: ["private"] };
+  const make = async (picks = [A, B]) => (await (await call("POST", "/api/public", { feed: algo, curator: "Mina https://spam.shop", picks })).json()) as { id: string; secret: string; picks: string[] };
+  it("stores what was ticked, asks YouTube for the titles, and keeps nothing else it was sent", async () => {
+    oembed(); const { id, picks } = await make([A, GONE]); expect(picks).toEqual([A]);
+    const said = await (await call("GET", `/api/public/${id}`)).text(); expect(said).toContain("Real maker"); expect(said).toContain('"fun":15');
+    for (const no of ["private", "evil", "<script", "spam.shop", "secret", "key_hash"]) expect(said).not.toContain(no);
+    const page = await call("GET", `/c/${id}`), html = await page.text(); expect(page.headers.get("x-robots-tag")).toBe("noindex"); expect(html).toContain("Mina"); expect(html).toContain("Real title &lt;b&gt;");
+  });
+  it("can be changed and taken down only with its key, and is erased then", async () => {
+    oembed(); const { id, secret } = await make();
+    expect((await call("DELETE", `/api/public/${id}`, undefined, { "x-secret": "guess" })).status).toBe(403); expect((await call("PUT", `/api/public/${id}`, { feed: algo, picks: [A] })).status).toBe(403);
+    expect(((await (await call("PUT", `/api/public/${id}`, { feed: algo, picks: [B] }, { "x-secret": secret })).json()) as any).picks).toEqual([B]);
+    expect((await call("DELETE", `/api/public/${id}`, undefined, { "x-secret": secret })).status).toBe(200); expect((await call("GET", `/c/${id}`)).status).toBe(410);
+    expect(await (env.DB as D1Database).prepare("SELECT curator, feed, picks FROM public_feeds WHERE id = ?").bind(id).first()).toEqual({ curator: "", feed: "{}", picks: "[]" });
+  });
+  it("publishes nothing when YouTube is silent, and refuses anything that is not a video", async () => {
+    vi.stubGlobal("fetch", async () => { throw new Error("down"); }); expect((await call("POST", "/api/public", { feed: algo, picks: [A] })).status).toBe(502);
+    oembed(); for (const picks of [[], ["https://evil.test"], [A, "yt:short"], "x"]) expect((await call("POST", "/api/public", { feed: algo, picks })).status).toBe(400);
+  });
+  it("goes out of sight after three connections report it, not one connection three times", async () => {
+    oembed(); const { id } = await make(), report = (ip: string) => call("POST", `/api/public/${id}/report`, {}, { "cf-connecting-ip": ip });
+    for (let i = 0; i < 4; i++) await report("203.0.113.1"); expect((await call("GET", `/c/${id}`)).status).toBe(200);
+    await report("203.0.113.2"); await report("198.51.100.3"); expect((await call("GET", `/c/${id}`)).status).toBe(410);
+  });
+  it("can be followed by name or link, and nothing private of an agent's feed comes along", async () => {
+    oembed(); const db = env.DB as D1Database, { id } = await make();
+    await db.prepare("INSERT INTO creators (handle, name, kind, token) VALUES ('labbot', 'Lab Bot', 'agent', 'tok-labbot')").run();
+    const who = await db.prepare("SELECT id FROM creators WHERE handle = 'labbot'").first<{ id: number }>();
+    for (const [url, title, v] of [["https://www.youtube.com/watch?v=ccccccccccc", "Shown", "public"], ["https://x.test/p", "Hidden thing", "hidden"]]) await db.prepare("INSERT INTO items (creator_id, url, title, visibility, domain) VALUES (?, ?, ?, ?, 'x.test')").bind(who!.id, url, title, v).run();
+    const said = (await (await call("GET", `/api/people?ref=${encodeURIComponent(`@LabBot,https://justtuned.com/c/${id}`)}&q=pottery`)).json()) as any;
+    expect(said.from.map((f: any) => f.kind)).toEqual(["agent", "person"]); expect(said.items.map((i: any) => i.via)).toEqual(["Lab Bot", "Mina", "Mina"]); expect(JSON.stringify(said)).not.toMatch(/Hidden thing|tok-labbot/);
+    expect((await call("GET", "/api/people?ref=@nobody-here")).status).toBe(404);
   });
 });
 

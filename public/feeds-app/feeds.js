@@ -1,6 +1,6 @@
 // Tuned feeds. Everything personal lives in this browser (store.js), and a feed changes only when its
 // owner tells it something: watching teaches nothing, so one tempting video cannot bend a feed.
-import { DIALS, blank, learn, unlearn, forget as forgetWord, rank, candidates, portable } from "./rank.js";
+import { DIALS, blank, learn, unlearn, knew, forget as forgetWord, rank, candidates, portable } from "./rank.js";
 import * as store from "./store.js";
 import { STARTERS } from "./starters.js";
 import { TOPICS } from "./topics.js";
@@ -10,7 +10,7 @@ const { state, edit, uid } = store;
 const app = document.getElementById("app");
 const COLORS = ["#F2B705", "#2A63F6", "#E8622C", "#12A36D", "#E0549B", "#7A3FF2", "#D7263D", "#0FA3B1", "#B7D416", "#A85832", "#16213F", "#5B6B3A"];
 const SRC = [["youtube", "YouTube"], ["shorts", "Shorts"], ["podcasts", "Podcasts"], ["papers", "Research papers"], ["code", "GitHub"], ["discussions", "Hacker News"]];
-const KINDS = [["all", "All"], ["watch", "Watch", ["video"]], ["read", "Read", ["paper", "discussion", "code"]], ["listen", "Listen", ["podcast"]], ["seen", "Seen"]];
+const KINDS = [["all", "All"], ["watch", "Watch", ["video"]], ["read", "Read", ["paper", "discussion", "code", "article"]], ["listen", "Listen", ["podcast"]], ["seen", "Seen"]];
 const PAGE = 18;
 
 // ---------- small things ----------
@@ -53,12 +53,12 @@ function make(name, taken) {
   const s = STARTERS.find((x) => same(x.name, name));
   const said = name.trim(), known = TOPICS.find((t) => same(t, said)) || said.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
   const base = s || { name: known, color: nextColor(taken), query: said, dials: { credible: 50, fresh: 60, hard: 50, odd: 30, fun: 50 }, src: ["youtube", "podcasts"], channels: [] };
-  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 80), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, sent: [], log: [], made: Date.now(), last: 0 };
+  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 80), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, people: [], pub: null, liked: [], sent: [], log: [], made: Date.now(), last: 0 };
 }
 
 // ---------- discovery ----------
 const cache = new Map();
-const sig = (f) => JSON.stringify([f.query, f.channels.map((c) => c.id), f.src]);
+const sig = (f) => JSON.stringify([f.query, f.channels.map((c) => c.id), f.src, f.people.map((p) => p.ref)]);
 /** An interest nobody prepared has no channels yet. Ask once, keep the answer in the feed, where its owner can change it. */
 const unsure = new Set(), nearly = new Map();
 async function equip(f) {
@@ -86,9 +86,11 @@ async function gather(f) {
   const server = !theirs.length || (!phrase && !f.channels.length) ? Promise.resolve({ items: [], sources: [] })
     : fetch(`/api/discover?${q}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(() => ({ items: [], sources: theirs.map((name) => ({ name, ok: false, n: 0 })) }));
   const direct = mine.map((name) => (phrase ? DIRECT[name](phrase) : Promise.resolve([])).then((items) => ({ items, sources: [{ name, ok: true, n: items.length }] }), () => ({ items: [], sources: [{ name, ok: false, n: 0 }] })));
-  const all = await Promise.all([server, ...direct]), sources = all.flatMap((r) => r.sources);
+  // What the people and agents followed in this feed chose. Read against this interest like everything else.
+  const chosen = !f.people.length ? Promise.resolve({ items: [], sources: [] }) : fetch(`/api/people?${new URLSearchParams({ ref: f.people.map((p) => p.ref).join(","), q: phrase })}`).then((r) => { if (r.status === 404) return { items: [], sources: [] }; if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => ({ sources: [], ...d })).catch(() => ({ items: [], sources: [{ name: "people", ok: false, n: 0 }] }));
+  const all = await Promise.all([chosen, server, ...direct]), sources = all.flatMap((r) => r.sources);
   if (sources.length && sources.every((s) => !s.ok)) throw new Error("no source answered");
-  return { items: all.flatMap((r) => r.items), sources, judging: all[0].judging || 0 };
+  return { items: all.flatMap((r) => r.items), sources, judging: (all[0].judging || 0) + (all[1].judging || 0) };
 }
 function load(f) {
   const hit = cache.get(f.id);
@@ -170,7 +172,7 @@ const others = () => state.feeds.filter((x) => x !== current).sort((a, b) => b.l
 async function feedView(f, focus = true) {
   current = f; data = null; playing = null; shown = PAGE; since = f.last; const mine = ++token;
   document.title = `${f.name} — Tuned`;
-  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></div>
+  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.temp ? "" : `<button class="round" data-publish ${publishable(f) ? "" : "hidden"}>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
   <h2 tabindex="-1">${esc(f.name)}</h2><div class="kinds" role="group" aria-label="Show">${KINDS.filter(([k]) => k !== "seen" || !f.temp).map(([k, n]) => `<button class="round" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join("")}</div></section>
   <p class="status" role="status">${f.channels.length || !f.src.includes("youtube") ? "" : `Finding people who make videos about ${esc(f.name)}…`}</p>
   <div id="ask"></div><div class="list" id="list" aria-busy="true">${'<div class="skel"></div>'.repeat(6)}</div><div class="list" id="seen" hidden></div><div id="foot"></div></div>
@@ -227,7 +229,7 @@ function draw(keep = 0) {
   // Insert around whatever is already in place; only what is out of place is touched.
   let cursor = box.firstElementChild;
   for (const a of want) { while (cursor && !wanted.has(cursor)) cursor = cursor.nextElementSibling; if (a === cursor) cursor = cursor.nextElementSibling; else if (a === playing) { while (cursor && cursor !== a) { const x = cursor; cursor = cursor.nextElementSibling; box.append(x); } cursor = a.nextElementSibling; } else box.insertBefore(a, cursor); }
-  const down = data.sources.filter((s) => !s.ok).map((s) => SRC.find((x) => x[0] === s.name)?.[1] || s.name), foot = [];
+  const down = data.sources.filter((s) => !s.ok).map((s) => (s.name === "people" ? "The people you follow here" : SRC.find((x) => x[0] === s.name)?.[1] || s.name)), foot = [];
   if (all.length + above.length > want.length) foot.push(`<button class="line" data-more>Show more</button>`);
   const nobody = !f.channels.length && f.src.includes("youtube") && !f.temp;
   const empty = !want.some((a) => a !== pin);
@@ -265,6 +267,68 @@ function drawSeen(f, box) {
   document.getElementById("foot").innerHTML = rows.length > shown ? `<button class="line" data-more>Show more</button>` : rows.length ? "" : `<p class="msg"><b>Nothing yet.</b> What you play, open or put aside in ${esc(f.name)} is listed here, for you only.</p>`;
 }
 
+// ---------- choosing for others ----------
+const isLiked = (f, id) => (f.lessons || []).some((l) => l.d > 0 && !l.x && l.k.startsWith(`${id}|`));
+/** Only what its owner said More to can be offered for a page. What was played or skipped never is. */
+const candidatesToPublish = (f) => f.liked.filter((l) => l.item.kind === "video" && (isLiked(f, l.item.id) || f.pub?.picks.includes(l.item.id))).map((l) => l.item);
+function publishable(f) { return !!f.pub || candidatesToPublish(f).length > 0; }
+const showPublish = () => { const b = app.querySelector("[data-publish]"); if (b && current) { b.hidden = !publishable(current); b.textContent = current.pub ? "Published" : "Publish"; } };
+function publishDialog(f) {
+  const link = () => (f.pub ? `${location.origin}/c/${f.pub.id}` : ""), rows = candidatesToPublish(f), was = new Set(f.pub?.picks || []);
+  const d = dialog(f.pub ? "Your public page" : `Make a page about ${f.name}?`, `<p class="lead">Tick what you want to show. People can follow what you choose or copy how this feed chooses: its dials, words and channels. Nothing else leaves this browser.</p>
+  <div class="picks">${rows.map((i) => `<label class="pickrow"><input type="checkbox" data-pick value="${esc(i.id)}" ${was.has(i.id) ? "checked" : ""}><img src="${esc(i.thumb.replace("hqdefault", "mqdefault"))}" alt=""><span>${esc(i.title)}</span></label>`).join("")}</div>
+  <label class="field">Your name on the page<input name="curator" maxlength="40" autocomplete="nickname" placeholder="Somebody" value="${esc(f.pub?.curator || lastName())}"></label>
+  <div class="row"><button class="big" data-publish-go></button></div><p class="err" role="alert"></p>
+  <div class="sec" data-live ${f.pub ? "" : "hidden"}><h4>Anyone with this link can see it</h4><div class="row"><input data-public-link readonly aria-label="Link to your page" value="${esc(link())}"><button class="line" data-copy-link>Copy</button></div><div class="row" style="margin-top:10px"><a class="line" data-visit target="_blank" rel="noopener" href="${esc(link())}">See it</a><button class="line bad" data-unpublish>Take it down</button></div></div>`, paint(f));
+  const go = d.querySelector("[data-publish-go]"), er = d.querySelector(".err"), ticked = () => [...d.querySelectorAll("[data-pick]:checked")].map((x) => x.value), name = d.querySelector("[name=curator]");
+  const label = () => { const n = ticked().length; go.disabled = !n; go.textContent = !n ? "Tick at least one" : f.pub ? `Update the page (${n})` : `Publish ${n} ${n === 1 ? "video" : "videos"}`; }; label();
+  d.addEventListener("change", label);
+  go.onclick = async () => {
+    const picks = ticked(), curator = name.value.trim(); go.disabled = true; er.textContent = "";
+    try {
+      const r = await fetch(`/api/public${f.pub ? `/${f.pub.id}` : ""}`, { method: f.pub ? "PUT" : "POST", headers: { "content-type": "application/json", ...(f.pub ? { "x-secret": f.pub.secret } : {}) }, body: JSON.stringify({ feed: portable(f), curator, picks }) }), j = await r.json().catch(() => ({}));
+      if (r.status === 410) { edit(f, () => { f.pub = null; }); throw new Error("That page was taken down. Publish again to make a new one."); }
+      if (!r.ok) throw new Error(j.error || "That did not work. Nothing was changed.");
+      const first = !f.pub; try { localStorage.setItem("tuned.name", curator); } catch { /* asked again next time */ }
+      edit(f, () => { f.pub = { id: j.id, secret: j.secret || f.pub.secret, curator, picks: j.picks }; }); reached("published");
+      d.querySelector("[data-live]").hidden = false; d.querySelector("[data-public-link]").value = link(); d.querySelector("[data-visit]").href = link(); showPublish(); label();
+      toast(first ? "Your page is public" : "Your page is up to date"); if (first) d.querySelector("[data-live]").scrollIntoView({ block: "nearest" });
+    } catch (x) { er.textContent = x.message === "Failed to fetch" ? "Tuned could not be reached. Nothing was changed." : x.message; label(); }
+  };
+  d.querySelector("[data-copy-link]").onclick = (e) => copy(link(), e.target);
+  d.querySelector("[data-public-link]").onfocus = (e) => e.target.select();
+  const down = d.querySelector("[data-unpublish]"); down.onclick = async () => {
+    if (!f.pub) return; try { const r = await fetch(`/api/public/${f.pub.id}`, { method: "DELETE", headers: { "x-secret": f.pub.secret } }); if (!r.ok && r.status !== 404) throw 0; edit(f, () => { f.pub = null; }); showPublish(); d.close(); toast("Your page is gone. Whoever copied the feed keeps their copy."); } catch { er.textContent = "It could not be taken down just now. Try again."; }
+  };
+}
+const lastName = () => { try { return localStorage.getItem("tuned.name") || ""; } catch { return ""; } };
+
+// ---------- using what others chose ----------
+/** Pressed on a public page, carried here in this tab only: a link by itself can never change anybody's feeds. */
+function takeAlong() { let t = null; try { t = JSON.parse(sessionStorage.getItem("tuned.take")); sessionStorage.removeItem("tuned.take"); } catch { /* nothing */ } if (t?.copy) return copyFeed(String(t.copy)); if (t?.ref) return followDialog({ ref: String(t.ref), name: String(t.name || t.ref).slice(0, 80), about: String(t.about || "").slice(0, 60) }); }
+async function copyFeed(id) {
+  let j; try { const r = await fetch(`/api/public/${encodeURIComponent(id)}`); if (!r.ok) throw new Error(r.status); j = await r.json(); } catch { return toast("That feed could not be copied just now."); }
+  const f = store.cleanFeed({ ...j.feed, id: uid(), made: Date.now() }); if (!f) return toast("That page does not hold a feed.");
+  store.add(f); warnIfBlocked(); reached("copied"); open(f.id); toast(`${f.name} is yours now. It learns only from you.`);
+}
+function follow(f, p) {
+  if (f.people.length >= 12) return toast("Twelve people per feed for now. Remove one in Algorithm first.");
+  if (!edit(f, () => { if (!f.people.some((x) => x.ref === p.ref)) f.people = [...f.people, { ref: p.ref, name: p.name }]; })) return gone();
+  reached("followed"); if (current === f) feedView(f); else open(f.id); toast(`What ${p.name} chooses now arrives in ${f.name}`);
+}
+function followDialog(p) {
+  const fresh = p.about || "", there = state.feeds.find((f) => same(f.name, fresh)), start = (n) => { const f = make(n); store.add(f); warnIfBlocked(); follow(f, p); };
+  if (!state.feeds.length && fresh) return start(fresh);
+  const d = dialog(`Where should ${p.name}’s picks go?`, `<p class="lead">They join that feed when they are about its interest. It still learns only from you.</p><div class="targets">${[...state.feeds].sort((a, b) => (b === there) - (a === there) || b.last - a.last).map((f) => `<button data-into="${f.id}" style="${paint(f)}">${esc(f.name)}</button>`).join("")}</div>
+  ${there ? "" : `<form class="row" style="margin-top:14px"><input name="n" maxlength="60" required value="${esc(fresh)}" placeholder="A new interest" aria-label="A new feed for it"><button class="big">New feed</button></form>`}`);
+  d.querySelectorAll("[data-into]").forEach((b) => { b.onclick = () => { const f = byId(b.dataset.into); d.close(); if (f) follow(f, p); }; });
+  const form = d.querySelector("form"); if (form) form.onsubmit = (e) => { e.preventDefault(); const n = form.n.value.trim(); if (!n) return; const old = state.feeds.find((f) => same(f.name, n)); d.close(); old ? follow(old, p) : start(n); };
+}
+async function findPerson(raw) {
+  const r = await fetch(`/api/people?ref=${encodeURIComponent(raw)}`).catch(() => { throw new Error("Tuned could not be reached. Check the connection and try again."); }), j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.from?.length) throw new Error(j.error || "There is no public Tuned feed by that name."); return { ref: j.from[0].ref, name: j.from[0].name };
+}
+
 // ---------- telling a feed something ----------
 /** Somebody who came for one interest may never see the wall, where keeping feeds is offered. */
 let told = false;
@@ -272,7 +336,7 @@ function tellOnce(a) { if (told || store.isKept() || current.temp) return; told 
 const note = (f, item, did) => { f.log = [{ item: { ...item, text: "" }, did, at: Date.now() }, ...f.log.filter((l) => l.item.id !== item.id)].slice(0, 300); };
 /** Put something back as if it had not been touched: the lesson is withdrawn, not answered with its opposite. */
 const release = (f, id, t = Date.now()) => { delete f.profile.done[id]; f.profile.back[id] = t; };
-const putBack = (f, item, delta) => { if (delta) unlearn(f, item, delta); release(f, item.id); f.log = f.log.filter((l) => l.item.id !== item.id); };
+const putBack = (f, item, delta) => { if (delta) unlearn(f, item, delta); unlearn(f, item, 0); release(f, item.id); f.log = f.log.filter((l) => l.item.id !== item.id); };
 const cardOf = (id) => [...list().children].find((a) => a.dataset.id === id);
 const place = (a) => [...list().children].filter((x) => !x.matches(".gone,.fly")).indexOf(a);
 /** Take a card away, close the gap from there down, and leave the keyboard on the next one. */
@@ -294,10 +358,11 @@ function restoreCard(f, item, at) {
 }
 function putAside(a, item, did, delta) {
   const f = current;
-  if (!edit(f, () => { if (delta) learn(f, item, delta); f.profile.done[item.id] = Date.now(); note(f, item, did); })) return gone();
+  let basic = false;
+  if (!edit(f, () => { if (delta) learn(f, item, delta); else basic = knew(f, item); f.profile.done[item.id] = Date.now(); note(f, item, did); })) return gone();
   const at = takeAway(a, "gone");
-  if (delta) reached("steered");
-  toast(delta ? `${f.name} shows less like it` : "Put under Seen", () => { edit(f, () => putBack(f, item, delta)); restoreCard(f, item, at); });
+  if (delta || basic) reached("steered");
+  toast(delta ? `${f.name} shows less like it` : basic ? "Noted. Fewer beginner pieces here" : "Put under Seen", () => { edit(f, () => putBack(f, item, delta)); restoreCard(f, item, at); });
 }
 const gone = () => { toast("That feed was deleted in another tab."); location.hash = ""; };
 
@@ -346,21 +411,23 @@ async function addChannel(f, u) {
 }
 function algoDialog(f) {
   // A draft: another tab may change the feed while this is open, and closing applies only what was changed here.
-  const pick = (x) => ({ name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })) }), was = pick(f), now = pick(f), forget = [];
+  const pick = (x) => ({ name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
   const chips = (o, of) => Object.entries(o).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 40).map(([t, w]) => `<button class="chip ${w < 0 ? "minus" : ""}" data-forget="${of}" data-key="${esc(t)}" aria-label="Forget ${esc(t)}, which you want ${w < 0 ? "less" : "more"} of">${w < 0 ? "−" : "+"} ${esc(t)}</button>`).join("");
-  const learned = chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
+  const n = f.profile.basics, learned = (n ? `<button class="chip" data-forget="basics" data-key="basics" aria-label="Forget that you know the basics here">You know the basics${n < 3 ? `, ${n} of 3 sure` : ""}</button>` : "") + chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
   const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it. Watching changes nothing here. You do.</p>
   ${DIALS.map(([k, n, lo, hi]) => `<label class="dial"><span>${n}</span><output>${f.dials[k]}%</output><input type="range" min="0" max="100" step="5" data-dial="${k}" value="${f.dials[k]}" style="--p:${f.dials[k]}%"><small>${esc(lo)}</small><small>${esc(hi)}</small></label>`).join("")}
   <div class="sec"><h4>YouTube channels</h4><div class="chips" id="chs"></div><form class="row" style="margin-top:10px"><input name="u" placeholder="Channel name or link" aria-label="Add a YouTube channel" autocapitalize="off"><button class="line">Add</button></form><p class="err" role="alert"></p></div>
+  <div class="sec"><h4>People and agents</h4><p class="lead">What they choose arrives here when it is about ${esc(f.name)}, and is marked with who chose it.</p><div class="chips" id="ppl"></div><form class="row" data-person style="margin-top:10px"><input name="person" placeholder="@sportstech or a link to a Tuned page" aria-label="Follow a public Tuned feed" autocapitalize="off"><button class="line">Follow</button></form><p class="err" data-person-err role="alert"></p></div>
   <div class="sec"><h4>Sources</h4><div class="chips">${SRC.map(([k, n]) => `<button class="chip" data-src="${k}" aria-pressed="${f.src.includes(k)}">${n}</button>`).join("")}</div></div>
   <div class="sec"><label class="field">Never show these words<input data-f="less" maxlength="200" value="${esc(f.less)}" placeholder="reaction, drama"></label>
   <label class="field">More of these words<input data-f="more" maxlength="200" value="${esc(f.more)}" placeholder="beginner, interview"></label>
   <label class="field">Search phrase<input data-f="query" maxlength="80" value="${esc(f.query)}"></label>
   <label class="field">Name<input data-f="name" maxlength="60" value="${esc(f.name)}"></label></div>
-  <div class="sec"><h4>What you taught it</h4>${learned ? `<p class="lead">Tap one to make this feed forget it.</p><div class="chips">${learned}</div>` : `<p class="lead">Nothing yet. More, Not here and Send to teach it.</p>`}</div>
+  <div class="sec"><h4>What you taught it</h4>${learned ? `<p class="lead">Tap one to make this feed forget it.</p><div class="chips">${learned}</div>` : `<p class="lead">Nothing yet. More, Not here and Send to teach it. So does Known, on a beginner piece.</p>`}</div>
   <div class="sec"><h4>Share how it chooses</h4><p class="lead">A link gives somebody their own copy of these dials, words, sources and channels. What you watched and taught it stays with you.</p><div class="row"><button class="line" data-a="share">Copy algorithm link</button><button class="line" data-a="dup">Duplicate</button><button class="line bad" data-a="del">Delete feed</button></div></div>`, paint(f));
   const chs = () => { d.querySelector("#chs").innerHTML = now.channels.map((c) => `<button class="chip" data-ch="${c.id}" aria-label="Remove ${esc(c.name)}">${esc(c.name)} <span aria-hidden="true">×</span></button>`).join("") || `<span class="lead">None. Without one this feed has no videos.</span>`; };
-  chs();
+  const ppl = () => { d.querySelector("#ppl").innerHTML = now.people.map((p) => `<button class="chip" data-unfollow="${esc(p.ref)}" aria-label="Stop following ${esc(p.name)} here">${esc(p.name)} <span aria-hidden="true">×</span></button>`).join(""); };
+  chs(); ppl();
   d.addEventListener("input", (e) => { const t = e.target;
     if (t.dataset.dial) { now.dials[t.dataset.dial] = +t.value; t.style.setProperty("--p", `${t.value}%`); t.parentElement.querySelector("output").textContent = `${t.value}%`; }
     if (t.dataset.f) now[t.dataset.f] = t.value; });
@@ -370,7 +437,7 @@ function algoDialog(f) {
     if (!ok) return gone();
     reached("steered"); if (current !== f) return;
     // Only new sources need fetching. Anything else rearranges what is here, around a video that is playing.
-    if (["query", "src", "channels"].some((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]))) {
+    if (["query", "src", "channels", "people"].some((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]))) {
       if (!playing) return void feedView(f);
       const t = token; load(f).then((d) => { if (t === token) { data = d; draw(); } }).catch(() => toast("The new source did not answer just now."));
     }
@@ -381,14 +448,17 @@ function algoDialog(f) {
   d.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.src) { const s = b.dataset.src, y = !now.src.includes(s); now.src = y ? [...now.src, s] : now.src.filter((x) => x !== s); b.setAttribute("aria-pressed", y); }
     if (b.dataset.ch) { now.channels = now.channels.filter((c) => c.id !== b.dataset.ch); chs(); }
+    if (b.dataset.unfollow) { now.people = now.people.filter((p) => p.ref !== b.dataset.unfollow); ppl(); }
     if (b.dataset.forget) { forget.push([b.dataset.forget, b.dataset.key]); b.remove(); }
     const a = b.dataset.a;
     if (a === "share") copy(`${location.origin}/feeds#a=${encode(portable({ ...f, ...now }))}`, b);
-    if (a === "dup") { apply(); dead = true; const c = structuredClone(f); c.id = uid(); c.name = `${f.name} 2`; c.color = nextColor(); c.made = Date.now(); c.lessons = f.lessons.map((l) => ({ ...l })); store.add(c); d.close(); open(c.id); }
+    if (a === "dup") { apply(); dead = true; const c = structuredClone(f); c.id = uid(); c.name = `${f.name} 2`; c.color = nextColor(); c.made = Date.now(); c.lessons = f.lessons.map((l) => ({ ...l })); c.pub = null; store.add(c); d.close(); open(c.id); }
     if (a === "del") { if (b.dataset.sure) { dead = true; store.remove(f.id); d.close(); location.hash = ""; toast(`${f.name} is deleted`); } else { b.dataset.sure = 1; b.textContent = "Delete it and what you taught it?"; } }
   });
   d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const u = e.target.u.value.trim(), er = d.querySelector(".err"); if (!u) return; er.textContent = "Looking…";
     try { er.textContent = `Added ${await addChannel(now, u)}`; e.target.reset(); chs(); d.querySelector("[data-src=youtube]").setAttribute("aria-pressed", "true"); } catch (x) { er.textContent = x.message; } };
+  d.querySelector("[data-person]").onsubmit = async (e) => { e.preventDefault(); const u = e.target.person.value.trim(), er = d.querySelector("[data-person-err]"); if (!u) return; er.textContent = "Looking…";
+    try { const p = await findPerson(u); if (now.people.length >= 12) throw new Error("Twelve per feed for now. Remove one first."); if (!now.people.some((x) => x.ref === p.ref)) { now.people = [...now.people, p]; reached("followed"); } er.textContent = `Following ${p.name}`; e.target.reset(); ppl(); } catch (x) { er.textContent = x.message; } };
   d.addEventListener("close", () => { if (!dead) apply(); });
 }
 async function copy(text, b) { const was = b.textContent; try { await navigator.clipboard.writeText(text); b.textContent = "Copied"; } catch { prompt("Copy this link", text); } setTimeout(() => { b.textContent = was; }, 2200); }
@@ -438,6 +508,7 @@ document.addEventListener("click", (e) => {
   if ("home" in s) { location.hash = ""; return; }
   if ("new" in s) return newDialog();
   if ("keep" in s) return keepDialog();
+  if ("publish" in s) return publishDialog(current);
   if ("algo" in s) return current.temp ? keepTemp() : algoDialog(current);
   if ("retry" in s) return feedView(current);
   if ("again" in s) { cache.delete(current.id); return void feedView(current); }
@@ -463,9 +534,9 @@ document.addEventListener("click", (e) => {
 });
 function more(a, b, item) {
   const f = current, undo = b.classList.contains("on");
-  if (!edit(f, () => { if (undo) unlearn(f, item, 1); else learn(f, item, 1); if (undo) f.log = f.log.filter((l) => l.did !== "More" || l.item.id !== item.id); })) return gone();
+  if (!edit(f, () => { if (undo) unlearn(f, item, 1); else { learn(f, item, 1); f.liked = [{ item: { ...item, text: "" }, at: Date.now() }, ...f.liked.filter((l) => l.item.id !== item.id)].slice(0, 120); } if (undo) f.log = f.log.filter((l) => l.did !== "More" || l.item.id !== item.id); })) return gone();
   b.classList.toggle("on", !undo); b.setAttribute("aria-pressed", !undo);
-  const moved = draw(place(a) + 1); reached("steered"); tellOnce(a);
+  const moved = draw(place(a) + 1); reached("steered"); tellOnce(a); showPublish();
   toast(undo ? "Taken back" : moved ? `More like it. ${moved} moved up below` : `More like it, as ${f.name} finds it`);
 }
 function surprise() {
@@ -508,7 +579,7 @@ store.whenDeleted(() => { toast("The online copy was deleted. Your feeds stay in
 const meet = () => store.sync().then((changed) => changed && refreshed()).catch(() => {});
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { meet(); countReturn(); } else if (store.isKept()) store.push().catch(() => {}); });
 
-arrived(); route(); meet();
+arrived(); route(); takeAlong(); meet();
 if (state.feeds.length) navigator.storage?.persist?.().catch(() => {});
 /** A phone keeps a tab for days, so coming back is noticed whenever the page comes to the front. */
 function countReturn() {

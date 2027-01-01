@@ -105,3 +105,6 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radiu
 #toast.on{opacity:1;visibility:visible;transform:translate(-50%,0)}
 ::view-transition-group(*){animation-duration:.42s;animation-timing-function:cubic-bezier(.2,.8,.2,1)}
 @media(prefers-reduced-motion:reduce){*,::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important;transition:none!important}}
+.tools{display:flex;gap:8px}.headrow{flex-wrap:wrap}
+.picks{display:grid;gap:4px;max-height:44dvh;overflow:auto;margin:0 -6px 12px}.pickrow{display:grid;grid-template-columns:28px 96px 1fr;gap:12px;align-items:center;min-height:64px;padding:6px;border-radius:14px;cursor:pointer;font-weight:600;font-size:15px;line-height:1.2}.pickrow:hover{background:var(--card)}.pickrow img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--rule)}.pickrow input{width:24px;height:24px;accent-color:var(--ink)}
+a.line{display:inline-flex;align-items:center;text-decoration:none}

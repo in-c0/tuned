@@ -10,7 +10,7 @@ export const DIALS = [
   ["fun", "Entertainment", "Straight to the point", "Pure fun"],
 ];
 /** Where nobody has judged the maker, the format stands in. */
-const KIND = { video: "545", paper: "991", code: "571", podcast: "455", discussion: "454" };
+const KIND = { video: "545", paper: "991", code: "571", podcast: "455", discussion: "454", article: "655" };
 const STOP = new Set("the and for with that this from your you are was how why what when who will can its his her our not but all one new into about have has more most than then they them their just out over get got make made does did using use via between after before under best top part vol episode video official full here there every really is it of to in on at by we my me us or an as be do so if no up go vs pt ep he im ve re ll don".split(" "));
 
 /** Words titles are padded with. They match like any other, but nobody means them when they say More. */
@@ -50,6 +50,13 @@ export function learn(feed, item, delta, at = Date.now()) {
   feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !/^\d/.test(t) && !near(mine, joined, t)), b: item.by || "" }];
   Object.assign(feed.profile, taught(feed.lessons)); return feed.profile;
 }
+/** Something that says of itself that it is for people who are new to this. */
+export const isBasic = (item) => /\b(beginner'?s?|basics|for dummies|101|intro(duction)? to|getting started|get started|first steps|start here|for (absolute|complete) beginners|step by step|made easy|simply explained|explained simply|in simple terms|for kids)\b/i.test(item.title);
+/** "I know this one", said of a beginner's piece, says how far somebody is. Of anything else it says only that they saw it. */
+export function knew(feed, item, at = Date.now()) {
+  if (!isBasic(item)) return false;
+  feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: 0, n: 1, w: [], b: "" }]; Object.assign(feed.profile, taught(feed.lessons)); return true;
+}
 /** Take back what one item taught: the lesson itself, not an opposite one on top. */
 export function unlearn(feed, item, delta) {
   feed.lessons = feed.lessons.map((l) => (l.k.startsWith(`${item.id}|`) && !l.f && Math.sign(l.d) === Math.sign(delta) ? { ...l, x: 1 } : l));
@@ -60,14 +67,16 @@ export function forget(feed, of, key, at = Date.now()) {
 }
 /** What a feed knows is nothing but its lessons, in order. */
 export function taught(lessons) {
-  const terms = {}, by = {};
+  const terms = {}, by = {}; let basics = 0;
   const add = (o, k, d) => { const v = clamp((o[k] || 0) + d, -3, 3); if (Math.abs(v) < 0.05) delete o[k]; else o[k] = +v.toFixed(2); };
   for (const l of lessons) {
     if (l.x) continue;
+    if (l.n) { basics = Math.min(3, basics + 1); continue; }
+    if (l.f === "basics") { basics = 0; continue; }
     if (l.set) { Object.assign(terms, l.set.terms); Object.assign(by, l.set.by); } else if (l.f) delete (l.f === "by" ? by : terms)[l.w[0]];
     else { for (const t of l.w) add(terms, t, l.d * 0.6); if (l.b) add(by, l.b, l.d * 0.7); }
   }
-  return { terms, by };
+  return { terms, by, basics };
 }
 
 function hash(s) {
@@ -135,11 +144,16 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
     [Math.tanh(known / 2) * 0.9, known > 0 ? `you keep ${item.by} here` : `you skip ${item.by} here`],
     [more.length ? 0.9 : 0, `you asked for more “${more[0]}”`],
     [-0.4 * ignored, ""],
+    // Each beginner's piece somebody already knew makes the next one less use to them.
+    [p.basics && isBasic(item) ? -0.8 * p.basics : 0, ""],
+    // Somebody its owner chose to follow picked it by hand, which says more than any of the above.
+    [item.via ? 1.6 : 0, item.via ? `chosen by ${item.via}` : ""],
     [item.sent ? 8 : 0, `you sent this here from ${item.sent}`],
   ];
   const why = parts.filter((x) => x[1] && (item.sent && x[0] === 8 || Math.abs(x[0]) > 0.12)).sort((a, b) => Math.abs(b[0]) - Math.abs(a[0])).slice(0, 2).map((x) => x[1]);
   // When the words do not say why it is here, the maker does.
   if (chosen && hit < 0.3 && item.fit !== 2 && !item.sent) why.splice(0, why.length, `${item.by} is one of this feed's channels`, ...why.slice(0, 1));
+  if (item.via && !item.sent) why.splice(0, why.length, `chosen by ${item.via}`, ...why.filter((w) => !w.startsWith("chosen by")).slice(0, 1));
   if (!why.length && item.by) why.push(`it is the latest from ${item.by}`.replace("the latest from", item.kind === "video" ? "by" : "from"));
   return { total: parts.reduce((s, x) => s + x[0], 0), why };
 }
@@ -154,7 +168,7 @@ export function candidates(feed, items) {
     if (less.length) { const t = flat(`${i.title} ${i.by}`); if (less.some((w) => contains(t, w))) return false; }
     const same = `${i.by}|${flat(i.title)}`; if (titles.has(same)) return false; titles.add(same);
     // A search engine's idea of a match is loose; a chosen channel's video is on topic by choice.
-    if (i.sent || i.kind === "video" || !q.length) return true;
+    if (i.sent || i.via || i.kind === "video" || !q.length) return true;
     const title = reader(i.title), all = reader(`${i.title} ${i.text}`);
     // Two words mean both: "fly tying" is not a no-fly zone.
     return (q.length < 3 ? q.every(title) : q.filter(title).length * 2 >= q.length) || q.every(all);

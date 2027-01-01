@@ -31,6 +31,7 @@ import indexSource from "../src/index.ts?raw";
 import operatorSource from "../src/operator.ts?raw";
 import discoverSource from "../src/discover.ts?raw";
 import keepSource from "../src/keep.ts?raw";
+import peopleSource from "../src/people.ts?raw";
 
 type Entry = { writes: string } | { uncounted: string };
 
@@ -47,6 +48,13 @@ const INVENTORY: Record<string, Entry> = {
   "PUT /api/keep/:id": { writes: "feeds_kept when a copy is first made" },
   "GET /api/keep/:id": { uncounted: "polled by a page whenever it comes to the front, so it would count tabs, not people" },
   "DELETE /api/keep/:id": { uncounted: "somebody asked us to forget; the only honest record of that is none" },
+  "POST /api/public/": { writes: "public_made, once a page exists" },
+  "PUT /api/public/:id": { uncounted: "its owner changing an existing page; how many pages exist is already counted when they are made" },
+  "GET /api/public/:id": { uncounted: "the data behind a page whose own view is already counted at /c/:id" },
+  "DELETE /api/public/:id": { uncounted: "somebody took their page down; the only honest record of that is none" },
+  "POST /api/public/:id/report": { writes: "public_reported, once a day per connection and page" },
+  "GET /c/:id": { writes: "public_view[_bot], only for a page that exists" },
+  "GET /api/people/": { writes: "fit_failed / fit_limited / fit_capped when a verdict could not be made; following itself is counted once by the page as feeds_followed" },
   "GET /api/discover/channels": { writes: "discover_interest[_bot]; the phrase and the channels found are kept as a cache row, without anything about who asked" },
   "GET /api/discover/channel": { writes: "discover_channel[_bot]" },
   "POST /waitlist": {
@@ -191,6 +199,9 @@ const registered = [
   ...parse(operatorSource, "operator", "/api/operator"),
   ...parse(discoverSource, "discover", "/api/discover"),
   ...parse(keepSource, "keep", "/api/keep"),
+  ...parse(peopleSource, "pub", "/api/public"),
+  ...parse(peopleSource, "page", "/c"),
+  ...parse(peopleSource, "people", "/api/people"),
 ];
 const byKey = new Map(registered.map((r) => [r.key, r]));
 
@@ -242,7 +253,7 @@ describe("the sweep cannot pass vacuously", () => {
   it("parses every route-registration token in both files", () => {
     const tokens = (src: string, varName: string) =>
       (src.match(new RegExp(`^${varName}\\.(get|post|put|patch|delete|all|on)\\(`, "gm")) ?? []).length;
-    const counted = tokens(indexSource, "app") + tokens(operatorSource, "operator") + tokens(discoverSource, "discover") + tokens(keepSource, "keep");
+    const counted = tokens(indexSource, "app") + tokens(operatorSource, "operator") + tokens(discoverSource, "discover") + tokens(keepSource, "keep") + ["pub", "page", "people"].reduce((n, v) => n + tokens(peopleSource, v), 0);
     expect(
       registered.length,
       "a route is registered in a shape this parser does not read — a computed path, a template literal, or app.on() — so it is served and never swept"
@@ -258,7 +269,7 @@ describe("the sweep cannot pass vacuously", () => {
     expect(
       mounts,
       "a sub-application is mounted under a prefix this inventory does not parse — every route inside it is unswept"
-    ).toEqual(["/api/operator", "/api/discover", "/api/keep"]);
+    ).toEqual(["/api/operator", "/api/discover", "/api/keep", "/api/public", "/api/people", "/c"]);
   });
 });
 
