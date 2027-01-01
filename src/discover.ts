@@ -16,10 +16,10 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { count, isBot } from "./metrics";
 import { traitsOf } from "./catalog";
-import { channelsFor, connection, rememberedTraits, shown } from "./interest-channels";
+import { channelsFor, connection, rememberedTraits, shown, underDailyLimit } from "./interest-channels";
 import type { AiRunner } from "./context";
 import { withFit } from "./fit";
-import { intentOf, isSentence } from "./intent";
+import { intentOf, isSentence, nextFor } from "./intent";
 import { plainSearch, pooled } from "./pool";
 
 export type Found = {
@@ -238,6 +238,18 @@ discover.get("/intent", async (c) => {
   // Only for a sentence somebody already asked for, so that comparing cannot be used to spend searches on anything.
   if (i && c.req.query("compare")) return c.json({ intent: shown(i), plain: await plainSearch(q, c.env) });
   return c.json({ intent: i && shown(i) }, 200, { "cache-control": "public, max-age=3600" });
+});
+
+/** Where a feed could look next, from what its owner kept. Asked for by a press, never by itself, and not stored. */
+discover.post("/next", async (c) => {
+  track(c, count(c.env.DB, `discover_next${bot(c)}`));
+  const o = await c.req.text().then((t) => (t.length < 6000 ? JSON.parse(t) : {})).catch(() => ({})) as { q?: unknown; kept?: unknown; has?: unknown };
+  const texts = (x: unknown, n: number) => (Array.isArray(x) ? x : []).filter((t): t is string => typeof t === "string").map((t) => t.replace(/\s+/g, " ").trim().slice(0, 140)).filter(Boolean).slice(0, n);
+  const q = cleanQuery(typeof o.q === "string" ? o.q : ""), kept = texts(o.kept, 12), address = connection(c.req.header("cf-connecting-ip") ?? "");
+  if (!q || kept.length < 2) return c.json({ error: "q and two kept titles required" }, 400);
+  if (!c.env.AI || (address && !(await underDailyLimit(c.env.DB, `next:${address}`, 30))) || !(await underDailyLimit(c.env.DB, "next", 1500))) return c.json({ error: "busy" }, 503);
+  const next = await nextFor(q, kept, texts(o.has, 6), c.env);
+  return next.length ? c.json({ next }, 200, { "cache-control": "no-store" }) : c.json({ error: "no answer" }, 503);
 });
 
 /** Resolve what a person pastes — @handle, channel URL, video URL — to a channel id and name. */
