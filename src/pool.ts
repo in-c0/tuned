@@ -64,8 +64,8 @@ async function details(ids: string[], key: string, least = 180): Promise<Made[]>
 
 // ---------- everything a maker ever made ----------
 type Line = [id: string, title: string];
-const PAGES = 4;
-/** The last 200 titles of a channel, kept for two weeks and shared by everybody whose interest leads there. */
+const PAGES = 6;
+/** The last 300 titles of a channel, kept for two weeks and shared by everybody whose interest leads there. */
 async function listOf(id: string, db: D1Database, key: string): Promise<Line[]> {
   const row = await db.prepare("SELECT items FROM channel_list WHERE id = ? AND made_at > date('now', '-14 days')").bind(id).first<{ items: string }>();
   if (row) return JSON.parse(row.items) as Line[];
@@ -132,10 +132,10 @@ export async function deepen(q: string, intent: Intent, env: Env, address: strin
     const lists = found.flatMap((f) => (f.status === "fulfilled" ? [(f.value.items ?? []).map((i: any) => String(i.id?.videoId ?? "")).filter((v: string) => /^[\w-]{11}$/.test(v)) as string[]] : []));
     let ids = [...new Set(Array.from({ length: 50 }, (_, i) => lists.flatMap((l) => l[i] ?? [])).flat())].slice(0, 125);
     let known: Channel[] = [];
-    if (!full || !lists.length) { known = (await fromMemory()).slice(0, 9); ids = [...ids, ...(await fromLists(known, intent, env, key, 125 - ids.length, new Set(ids)))]; }
+    if (!full || !lists.length) { known = await fromMemory(); ids = [...ids, ...(await fromLists(known, intent, env, key, 125 - ids.length, new Set(ids)))]; }
     if (!ids.length || !(await spend(env.DB, Math.ceil(ids.length / 50), ALL))) { seen("pool_failed"); return null; }
     const read = async (items: Made[], wait: number) => (await withFit(q, items, env, address, wait, later, seen)).items as Made[];
-    const all = await read(await details(ids, key), 14_000), best = makers(all), channels = best.length ? best : known;
+    const all = await read(await details(ids, key), 14_000), best = makers(all), channels = best;
     const save = (items: Made[]) => env.DB.prepare("INSERT OR REPLACE INTO interest_pool (phrase, pool) VALUES (?, ?)").bind(keyOf(q), JSON.stringify({ channels, items: items.filter((i) => i.fit !== 0).sort((a, b) => (b.fit === 2 ? 10 + (b.worth ?? 5) : 0) - (a.fit === 2 ? 10 + (a.worth ?? 5) : 0)).slice(0, KEEP).map(({ channel: _, fit: __, worth: ___, ...i }) => i) })).run();
     await save(all);
     // Who teaches it well has taught more of it than a search shows. Read after the answer has gone out.

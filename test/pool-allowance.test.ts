@@ -30,6 +30,7 @@ it("still brings deep things when no search is left, without searching", async (
   });
   const got = await deepen("how kiln temperature control really works, for engineers", intent, { DB, YOUTUBE_API_KEY: "k", AI: { run: async () => { throw new Error("away"); } } as any }, "", () => {}, () => {}, async () => [{ id: UC, name: "A lab" }]);
   expect(got?.items.map((i) => i.id)).toEqual(["yt:aaaaaaaaaaa"]);
-  expect(got?.channels).toEqual([{ id: UC, name: "A lab" }]);
+  // Nobody has read them yet, so no maker is vouched for.
+  expect(got?.channels).toEqual([]);
   expect(asked).not.toContain("search");
 });
