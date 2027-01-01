@@ -95,7 +95,7 @@ async function gather(f) {
   const own = new Map(all.slice(1).flatMap((r) => r.items).map((i) => [i.id, i])), from = all[0].from || [], sameAs = new Set(from.filter((p) => same(p.about || "", f.name) || same(p.about || "", phrase)).map((p) => p.name));
   all[0].items = all[0].items.map((i) => ({ ...i, ...(own.get(i.id) || {}), via: i.via, picked: i.picked, ...(i.fit === undefined ? {} : { fit: i.fit }), ...(sameAs.has(i.via) ? { home: 1 } : {}) }));
   const lost = all[0].gone || from.length ? f.people.filter((p) => !from.some((x) => x.ref === p.ref)).map((p) => p.name) : [];
-  return { lost, items: all.flatMap((r) => r.items), sources, judging: (all[0].judging || 0) + (all[1].judging || 0) };
+  return { lost, here: from.filter((p) => f.people.some((x) => x.ref === p.ref)).map((p) => p.name), items: all.flatMap((r) => r.items), sources, judging: (all[0].judging || 0) + (all[1].judging || 0) };
 }
 function load(f) {
   const hit = cache.get(f.id);
@@ -117,7 +117,7 @@ function wall() {
   document.title = "Tuned — Your interests. Your algorithms.";
   if (!state.feeds.length) return welcome();
   const used = state.feeds.some((f) => f.log.length), many = state.feeds.length > 8;
-  app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : "Keep my feeds"}</button><button class="quiet" data-people>Follow others</button></nav></header>
+  app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : `Keep<span class="wide">&nbsp;my feeds</span>`}</button><button class="quiet" data-tube>YouTube<span class="wide">&nbsp;channels</span></button><button class="quiet" data-people>Follow<span class="wide">&nbsp;others</span></button></nav></header>
   <h1 tabindex="-1">What are you curious about today?</h1>
   ${used && !store.isKept() ? keepNote() : ""}
   ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
@@ -178,7 +178,7 @@ const others = () => state.feeds.filter((x) => x !== current).sort((a, b) => b.l
 async function feedView(f, focus = true) {
   current = f; data = null; playing = null; shown = PAGE; since = f.last; const mine = ++token;
   document.title = `${f.name} — Tuned`;
-  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.temp ? "" : `<button class="round" data-publish>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
+  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.yt ? `<button class="round" data-native aria-label="Open YouTube as ${esc(f.yt.name)}">YouTube ↗</button>` : !f.temp && (tube.youtube().connected || state.feeds.some((x) => x.yt)) ? `<button class="round" data-tube>Link YouTube</button>` : ""}${f.temp ? "" : `<button class="round" data-publish>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
   <h2 tabindex="-1">${esc(f.name)}</h2><div class="kinds" role="group" aria-label="Show">${KINDS.filter(([k]) => k !== "seen" || !f.temp).map(([k, n]) => `<button class="round" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join("")}</div></section>
   <p class="status" role="status">${f.channels.length || !f.src.includes("youtube") ? "" : `Finding people who make videos about ${esc(f.name)}…`}</p>
   <div id="ask"></div><div class="list" id="list" aria-busy="true">${'<div class="skel"></div>'.repeat(6)}</div><div class="list" id="seen" hidden></div><div id="foot"></div></div>
@@ -242,6 +242,8 @@ function draw(keep = 0) {
   if (empty && !nobody) foot.push(down.length && !data.items.length ? `<p class="msg"><b>Nothing came back just now.</b> Your feed is safe. <button class="line" data-again>Try again</button></p>` : emptyMessage(f));
   document.getElementById("ask").innerHTML = nobody && kind !== "listen" && kind !== "read" ? askForChannel(f, want.length) : "";
   if (down.length) foot.push(`<p class="msg">${esc(down.join(" and "))} did not answer just now, so ${down.length > 1 ? "they are" : "it is"} missing from this list.</p>`);
+  const none = data.judging ? [] : (data.here || []).filter((n) => !data.items.some((i) => i.via === n && (f.profile.done[i.id] || candidates({ ...f, profile: { ...f.profile, done: {} } }, [i]).length)));
+  if (none.length) foot.push(`<p class="msg">Nothing ${esc(none.join(" or "))} chose is about ${esc(f.name)} yet. When something is, it arrives here.</p>`);
   if (data.lost?.length) foot.push(`<p class="msg">${esc(data.lost.join(" and "))} took ${data.lost.length > 1 ? "their pages" : "the page"} down, so nothing more comes from there.</p>`);
   document.getElementById("foot").innerHTML = foot.join("");
   return want.slice(keep, keep + 8).filter((a, i) => { const was = before.indexOf(a.dataset.id); return was < 0 || was > keep + i; }).length;
@@ -283,7 +285,7 @@ const showPublish = () => { const b = app.querySelector("[data-publish]"); if (b
 function publishDialog(f) {
   if (!publishable(f)) return void dialog(`A page about ${f.name}`, `<p class="lead">Press More on the videos you would show somebody. Then come back here, tick the ones you want, and you get a page others can follow.</p>`, paint(f));
   const link = () => (f.pub ? `${location.origin}/c/${f.pub.id}` : ""), rows = candidatesToPublish(f), was = new Set(f.pub?.picks || []);
-  const d = dialog(f.pub ? "Your public page" : `Make a page about ${f.name}?`, `<p class="lead">Tick what you want to show. People can follow what you choose or copy how this feed chooses: its dials, channels, sources, search phrase and the words you asked for or banned. Nothing else leaves this browser.</p>
+  const d = dialog(f.pub ? "Your public page" : `Make a page about ${f.name}?`, `<p class="lead">Tick what you want to show. Anyone with the link will see the page. People can follow what you choose or copy how this feed chooses: its dials, channels, sources, search phrase and the words you asked for or banned. Nothing else leaves this browser.</p>
   <div class="picks">${rows.map((i) => `<label class="pickrow"><input type="checkbox" data-pick value="${esc(i.id)}" ${was.has(i.id) ? "checked" : ""}><img src="${esc(i.thumb.replace("hqdefault", "mqdefault"))}" alt=""><span>${esc(i.title)}</span></label>`).join("")}</div>
   <label class="field">Your name on the page<input name="curator" maxlength="40" autocomplete="nickname" placeholder="Somebody" value="${esc(f.pub?.curator || lastName())}"></label>
   <div class="row"><button class="big" data-publish-go></button></div><p class="err" role="alert"></p>
@@ -298,8 +300,9 @@ function publishDialog(f) {
       if (r.status === 410) { edit(f, () => { f.pub = null; }); throw new Error("That page was taken down. Publish again to make a new one."); }
       if (!r.ok) throw new Error(j.error || "That did not work. Nothing was changed.");
       const first = !f.pub; try { localStorage.setItem("tuned.name", curator); } catch { /* asked again next time */ }
-      edit(f, () => { f.pub = { id: j.id, secret: j.secret || f.pub.secret, curator, picks: j.picks }; }); reached("published");
+      edit(f, () => { f.pub = { id: j.id, secret: j.secret || f.pub.secret, curator: j.curator ?? curator, picks: j.picks }; }); reached("published");
       d.querySelector("[data-live]").hidden = false; d.querySelector("[data-public-link]").value = link(); d.querySelector("[data-visit]").href = link(); showPublish(); label(); d.querySelector("h3").textContent = "Your public page";
+      if (j.curator !== undefined) { name.value = j.curator; if (curator && !j.curator) er.textContent = "A page cannot carry a web address or the name of a company, so yours has no name for now."; }
       if (!first) toast("Your page is up to date"); else d.querySelector("[data-live]").scrollIntoView({ block: "nearest" });
     } catch (x) { er.textContent = x.message === "Failed to fetch" ? "Tuned could not be reached. Nothing was changed." : x.message; label(); }
   };
@@ -329,7 +332,7 @@ const afterwards = (m) => setTimeout(() => toast(m), 400);
 function follow(f, p) {
   if (f.people.length >= 12) return toast("Twelve people per feed for now. Remove one in Algorithm first.");
   if (!edit(f, () => { if (!f.people.some((x) => x.ref === p.ref)) f.people = [...f.people, { ref: p.ref, name: p.name }]; })) return gone();
-  reached("followed"); if (current === f) feedView(f); else open(f.id); afterwards(`What ${p.name} chooses now arrives in ${f.name}`);
+  reached("followed"); if (current === f) feedView(f); else open(f.id); afterwards(`You follow ${p.name} in ${f.name}`);
 }
 function followDialog(p) {
   const fresh = p.about || "", there = state.feeds.find((f) => same(f.name, fresh)), start = (n) => { const f = make(n); store.add(f); warnIfBlocked(); follow(f, p); };
@@ -482,7 +485,7 @@ function algoDialog(f) {
     if (a === "del") { if (b.dataset.sure) {
       // Its page would otherwise stay up with nobody left who can take it down.
       if (f.pub) { b.disabled = true; try { await unpublish(f); } catch { b.disabled = false; return toast("Its public page could not be taken down just now, so nothing was deleted."); } }
-      dead = true; store.remove(f.id); d.close(); location.hash = ""; toast(`${f.name} is deleted`); } else { b.dataset.sure = 1; b.textContent = f.pub ? "Delete it, its public page and what you taught it?" : "Delete it and what you taught it?"; } }
+      dead = true; store.remove(f.id); d.close(); location.hash = ""; afterwards(`${f.name} is deleted`); } else { b.dataset.sure = 1; b.textContent = f.pub ? "Delete it, its public page and what you taught it?" : "Delete it and what you taught it?"; } }
   });
   d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const u = e.target.u.value.trim(), er = d.querySelector(".err"); if (!u) return; er.textContent = "Looking…";
     try { const n = await addChannel(now, u); er.textContent = ""; toast(`Added ${n}`); e.target.reset(); chs(); d.querySelector("[data-src=youtube]").setAttribute("aria-pressed", "true"); } catch (x) { er.textContent = x.message; } };
@@ -610,6 +613,9 @@ document.addEventListener("click", (e) => {
   if ("home" in s) { location.hash = ""; return; }
   if ("new" in s) return newDialog();
   if ("keep" in s) return keepDialog();
+  if ("tube" in s) return tubeDialog();
+  if ("switch" in s) return switchDialog();
+  if ("native" in s) return tube.openAs(current.yt, s.native ? `/watch?v=${s.native}` : "/");
   if ("people" in s) return peopleDialog();
   if ("publish" in s) return publishDialog(current);
   if ("algo" in s) return current.temp ? keepTemp() : algoDialog(current);

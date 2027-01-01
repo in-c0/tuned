@@ -41,7 +41,7 @@ export const plain = (s: unknown, n: number) => (typeof s === "string" ? line(s.
 /** The name on a page: no address of any kind, and not ours or YouTube's. */
 export const nameOf = (s: unknown) => line(plain(typeof s === "string" ? s.replace(/[\p{L}\p{N}-]{2,}\.\p{L}{2,}\S*/gu, " ").replace(/\b(youtube|google|tuned|official|admin|verified)\b/giu, " ") : "", 40));
 function algorithm(x: unknown): Algorithm | null {
-  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, name = plain(o.name, 60), query = cleanQuery(typeof o.query === "string" ? o.query : "") || cleanQuery(name);
+  const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, name = plain(typeof o.name === "string" ? o.name.replace(/[\p{L}\p{N}-]{2,}\.(?!(?:js|ts|py|rs|net|io|ai)\b)\p{L}{2,}\S*/giu, " ") : "", 60), query = cleanQuery(typeof o.query === "string" ? o.query : "") || cleanQuery(name);
   if (!name || !query) return null;
   const dials: Record<string, number> = {}; for (const k of ["credible", "fresh", "hard", "odd", "fun"]) { const v = Number((o.dials as Record<string, unknown> | undefined)?.[k]); dials[k] = Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : 50; }
   const list = Array.isArray(o.channels) ? (o.channels as { id?: unknown; name?: unknown }[]) : [], ids = cleanChannels(list.map((c) => String(c?.id ?? "")).join(","));
@@ -88,7 +88,7 @@ pub.post("/", async (c) => {
   if (!picks.length) return c.json({ error: "YouTube no longer shows those videos." }, 400);
   const id = token(9), secret = token(18);
   await c.env.DB.prepare("INSERT INTO public_feeds (id, key_hash, curator, feed, picks) VALUES (?, ?, ?, ?, ?)").bind(id, await hash(secret), b.curator, JSON.stringify(b.feed), JSON.stringify(picks)).run();
-  track(c, count(c.env.DB, "public_made")); return c.json({ id, secret, picks: picks.map((p) => p.id) });
+  track(c, count(c.env.DB, "public_made")); return c.json({ id, secret, curator: b.curator, picks: picks.map((p) => p.id) });
 });
 /** Its owner adds or takes away. What stays keeps the date it was chosen; what is new goes on top. */
 pub.put("/:id", async (c) => {
@@ -100,8 +100,8 @@ pub.put("/:id", async (c) => {
   let about = new Map<string, { title: string; by: string }>(); if (fresh.length) try { about = await describe(fresh); } catch { return c.json({ error: "YouTube did not answer. Nothing was changed. Try again in a minute." }, 502); }
   const picks = [...fresh.flatMap((id) => (about.has(id) ? [{ id, ...about.get(id)!, at: now }] : [])), ...[...had.values()].filter((p) => b.picks.includes(p.id))];
   if (!picks.length) return c.json({ error: "YouTube no longer shows those videos." }, 400);
-  await c.env.DB.prepare("UPDATE public_feeds SET curator = ?, feed = ?, picks = ?, changed_at = ? WHERE id = ?").bind(b.curator, JSON.stringify(b.feed), JSON.stringify(picks), now, row.id).run();
-  return c.json({ id: row.id, picks: picks.map((p) => p.id) });
+  await c.env.DB.prepare("UPDATE public_feeds SET curator = ?, feed = ?, picks = ?, changed_at = ?, reports = MAX(reports, 0) WHERE id = ?").bind(b.curator, JSON.stringify(b.feed), JSON.stringify(picks), now, row.id).run();
+  return c.json({ id: row.id, curator: b.curator, picks: picks.map((p) => p.id) });
 });
 pub.delete("/:id", async (c) => {
   const row = await find(c.env.DB, c.req.param("id")); if (!row) return c.json({ error: "not found" }, 404);
@@ -115,19 +115,20 @@ pub.get("/reported", async (c) => {
   return c.json({ pages: results.map((r) => ({ ...open(r), state: r.state, reports: r.reports })) });
 });
 pub.get("/:id", async (c) => { const row = await find(c.env.DB, c.req.param("id")); return row?.state === "live" ? c.json(open(row)) : c.json({ error: row?.state === "held" ? "held" : "gone" }, row ? 410 : 404); });
-/** For whoever looks after Tuned: what was reported, and putting a page back or taking it away for good. Needs the admin key. */
+/** For whoever looks after Tuned: what was reported, and putting a page back or out of sight. A page put back (reports = -1)
+ *  stays until its owner changes it. Needs the admin key. */
 const admin = async (c: Context<Env>) => keyConfigured(c.env.ADMIN_KEY ?? "") && (await keyMatches(c.req.header("x-admin-key") ?? "", c.env.ADMIN_KEY!));
 pub.post("/:id/state", async (c) => {
   if (!(await admin(c))) return c.json({ error: "unauthorized" }, 401); const row = await find(c.env.DB, c.req.param("id")), to = (await c.req.json<{ state?: string }>().catch(() => ({ state: "" }))).state;
   if (!row || row.state === "deleted") return c.json({ error: "gone" }, 410); if (to !== "live" && to !== "held") return c.json({ error: "live or held" }, 400);
-  await c.env.DB.prepare("UPDATE public_feeds SET state = ?, reports = 0 WHERE id = ?").bind(to, row.id).run(); return c.json({ ok: true });
+  await c.env.DB.prepare("UPDATE public_feeds SET state = ?, reports = -1 WHERE id = ?").bind(to, row.id).run(); return c.json({ ok: true });
 });
 /** Three different connections in one day take a page out of sight until somebody has looked at it. */
 pub.post("/:id/report", async (c) => {
   const row = await find(c.env.DB, c.req.param("id")); if (row?.state !== "live") return c.json({ ok: true });
   const from = c.req.header("origin"); if (from && from !== new URL(c.req.url).origin) return c.json({ error: "not from here" }, 403);
   if (await underDailyLimit(c.env.DB, `report:${row.id}:${address(c)}`, 1)) {
-    await c.env.DB.prepare("UPDATE public_feeds SET reports = reports + 1, state = CASE WHEN ? THEN 'held' ELSE state END WHERE id = ?").bind(await underDailyLimit(c.env.DB, `reports:${row.id}`, REPORTS_TO_HIDE - 1) ? 0 : 1, row.id).run(); track(c, count(c.env.DB, "public_reported"));
+    await c.env.DB.prepare("UPDATE public_feeds SET reports = CASE WHEN reports < 0 THEN reports ELSE reports + 1 END, state = CASE WHEN ? AND reports >= 0 THEN 'held' ELSE state END WHERE id = ?").bind(await underDailyLimit(c.env.DB, `reports:${row.id}`, REPORTS_TO_HIDE - 1) ? 0 : 1, row.id).run(); track(c, count(c.env.DB, "public_reported"));
   }
   return c.json({ ok: true });
 });
