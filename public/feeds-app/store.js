@@ -29,7 +29,7 @@ export function cleanItem(i) {
   if (!text(o.id, 200) || !text(o.title, 400) || !url.startsWith("https://")) return null;
   const t = /^\d{3}$/.test(o.t) ? { t: o.t } : {};
   return { id: text(o.id, 200), kind: ["video", "paper", "code", "podcast", "discussion", "article"].includes(o.kind) ? o.kind : "discussion", source: text(o.source, 80), title: text(o.title, 400), url, by: text(o.by, 200), text: text(o.text, 400),
-    thumb: text(o.thumb, 400).startsWith("https://") ? text(o.thumb, 400) : "", at: Number.isNaN(Date.parse(o.at)) ? "" : text(o.at, 40), score: +o.score || 0, seconds: +o.seconds || 0, ...t, ...(o.via ? { via: text(o.via, 80) } : {}), ...([0, 1, 2, 3].includes(o.fit) ? { fit: o.fit } : {}), ...(o.sent ? { sent: text(o.sent, 80), sentAt: time(o.sentAt) || 1 } : {}) };
+    thumb: text(o.thumb, 400).startsWith("https://") ? text(o.thumb, 400) : "", at: Number.isNaN(Date.parse(o.at)) ? "" : text(o.at, 40), score: +o.score || 0, seconds: +o.seconds || 0, ...t, ...(o.via ? { via: text(o.via, 80) } : {}), ...([0, 1, 2, 3].includes(o.fit) ? { fit: o.fit } : {}), ...(Number.isFinite(o.worth) ? { worth: o.worth } : {}), ...(o.sent ? { sent: text(o.sent, 80), sentAt: time(o.sentAt) || 1 } : {}) };
 }
 /** One thing its owner told a feed: more or less of an item (d), or forget a word or maker (f). Lessons are
  *  only ever added or taken back (x), so two devices that both teach can simply be united. */
@@ -42,6 +42,8 @@ function cleanLesson(l) {
   if (o.f === "terms" || o.f === "by" || o.f === "basics") return { ...base, f: o.f };
   return Number.isFinite(o.d) ? { ...base, d: Math.max(-1, Math.min(1, o.d)) } : null;
 }
+/** How the server read the sentence in `query`; `q` is the sentence it was read from. */
+export const cleanMean = (m) => { const o = obj(m); return text(o.q, 200) && text(o.subject, 90) ? { q: text(o.q, 200), name: text(o.name, 44), subject: text(o.subject, 90), level: ["new", "deep"].includes(o.level) ? o.level : "any", keep: text(o.keep, 80), without: text(o.without, 80) } : null; };
 export function cleanFeed(f) {
   const o = obj(f), name = text(o.name, 60).trim();
   if (!name || !/^[\w-]{4,40}$/.test(o.id)) return null;
@@ -61,12 +63,12 @@ export function cleanFeed(f) {
   const liked = list(o.liked).map((l) => { const item = cleanItem(l?.item); return item && { item, at: time(l.at) || 1 }; }).filter(Boolean).slice(0, 120);
   return {
     people, pub, yt, liked,
-    id: o.id, name, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#F2B705", query: text(o.query, 80), more: text(o.more, 200), less: text(o.less, 200), dials,
+    id: o.id, name, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#F2B705", query: text(o.query, 200), more: text(o.more, 200), less: text(o.less, 200), dials,
     src: SOURCE_IDS.filter((s) => list(o.src).includes(s)), channels, set: numbers(o.set, 1e14), lessons,
     profile: { ...taught(lessons), done: Object.fromEntries(done), back: numbers(p.back, 1e14), shown },
     sent: list(o.sent).map(cleanItem).filter((i) => i?.sent).slice(0, 50),
     log: list(o.log).map((l) => { const item = cleanItem(l?.item); return item && { item, did: text(l.did, 90), at: time(l.at) }; }).filter(Boolean).slice(0, MAX_LOG),
-    made: time(o.made), last: time(o.last), ...(o.asked ? { asked: time(o.asked) } : {}), ...(o.typed ? { typed: 1 } : {}), ...(o.loan ? { loan: 1 } : {}),
+    made: time(o.made), last: time(o.last), ...(o.asked ? { asked: time(o.asked) } : {}), ...(o.typed ? { typed: 1 } : {}), ...(o.loan ? { loan: 1 } : {}), ...(cleanMean(o.mean) ? { mean: cleanMean(o.mean) } : {}),
   };
 }
 export function cleanState(s) {
@@ -98,6 +100,7 @@ function mergeFeed(mine, theirs) {
   const liked = new Map(); for (const l of [...mine.liked, ...theirs.liked]) { const m = liked.get(l.item.id); if (!m || l.at > m.at) liked.set(l.item.id, l); }
   mine.liked = [...liked.values()].sort((a, b) => b.at - a.at || (a.item.id < b.item.id ? -1 : 1)).slice(0, 120);
   mine.last = Math.max(mine.last, theirs.last); mine.made = Math.min(mine.made || theirs.made, theirs.made || mine.made);
+  if (!mine.mean && theirs.mean) mine.mean = theirs.mean;
   if (mine.asked || theirs.asked) mine.asked = Math.max(mine.asked || 0, theirs.asked || 0);
 }
 /** Bring `other` into `state` in place, so the feed on screen stays the same object. A deleted feed stays deleted. */

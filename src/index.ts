@@ -17,6 +17,8 @@ import discover from "./discover";
 import keep, { sweepKept } from "./keep";
 import { sweepDaily } from "./interest-channels";
 import { sweepFit } from "./fit";
+import { sweepPool } from "./pool";
+import { sweepIntent } from "./intent";
 import { pub, people, page as publicPages } from "./people";
 import { feedsPage } from "./feeds";
 import {
@@ -2033,7 +2035,7 @@ export async function runIngestion(env: Bindings, sync = syncConnection): Promis
   await count(env.DB, "cron_run");
   // Weighing every kept copy reads them all, so the sweep runs once a day, not every half hour.
   const at = new Date();
-  if (at.getUTCHours() === 3 && at.getUTCMinutes() < 30) { await sweepKept(env.DB).catch((e) => console.error("keep sweep failed", String(e))); await sweepDaily(env.DB); await sweepFit(env.DB).catch(() => {}); }
+  if (at.getUTCHours() === 3 && at.getUTCMinutes() < 30) { await sweepKept(env.DB).catch((e) => console.error("keep sweep failed", String(e))); await sweepDaily(env.DB); await sweepFit(env.DB).catch(() => {}); await sweepPool(env.DB).catch(() => {}); await sweepIntent(env.DB).catch(() => {}); }
   if (!env.SPOTIFY_CLIENT_ID) {
     await count(env.DB, "cron_no_credentials");
     console.log(JSON.stringify({ level: "error", message: "spotify sync skipped: no credentials" }));

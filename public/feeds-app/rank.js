@@ -39,8 +39,11 @@ const contains = (text, w) => (EAST.test(w) ? text.includes(w) : ` ${text.replac
 
 export const blank = () => ({ terms: {}, by: {}, done: {}, back: {}, shown: {} });
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
+/** How a sentence was read (src/intent.ts), as long as it is still the sentence this feed has. */
+export const meaning = (feed) => (feed.mean && feed.mean.q === feed.query.trim() ? feed.mean : null);
+export const about = (feed) => meaning(feed)?.subject || feed.query.trim();
 /** The interest's own words. Turning down one tennis video is not turning down tennis. */
-export const own = (feed) => new Set(words(`${feed.name} ${feed.query} ${feed.more || ""}`));
+export const own = (feed) => new Set(words(`${feed.name} ${about(feed)} ${feed.more || ""}`));
 
 const sharedStart = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
 const near = (mine, joined, t) => sharedStart(joined, t) > 5 || mine.has(t) || joined.includes(t) && t.length > 5 || [...mine].some((m) => Math.min(m.length, t.length) > 3 && (t.startsWith(m) || m.startsWith(t)));
@@ -116,7 +119,7 @@ function standing(items, now) {
 export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   const d = feed.dials, p = feed.profile, st = stand || { ...traits(item), fresh: Math.exp(-age(item, now) / 45) };
   const has = reader(`${item.title} ${item.text}`), title = reader(item.title);
-  const q = words(feed.query);
+  const q = words(about(feed)), meant = meaning(feed);
   const hit = q.length ? q.filter(title).length / q.length * 0.7 + q.filter(has).length / q.length * 0.3 : 0;
   const chosen = item.kind === "video" && (feed.channels || []).some((c) => c.name === item.by);
   const days = age(item, now), more = words(feed.more || "").filter(has);
@@ -128,9 +131,11 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   const parts = [
     // Read on its own against the interest (src/fit.ts). A neighbour is for people who like surprises.
     [item.fit === 1 ? -0.5 - 3 * (1 - d.odd / 100) : 0, ""],
-    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && hit <= 0.6 ? `it is about ${feed.name}` : ""],
+    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && (meant || hit <= 0.6) ? (meant ? "it fits what you asked for" : `it is about ${feed.name}`) : ""],
+    // For a sentence every item also has how much somebody who wrote it would get from it.
+    [Number.isFinite(item.worth) ? (item.worth - 5) * 0.4 : 0, ""],
     // Search results mention the words by definition, so for them it says little.
-    [hit * (1.4 + 1.6 * (1 - d.odd / 100)) * (item.kind === "video" ? 1 : 0.45), hit > 0.6 && (item.fit === 2 || item.fit === undefined) ? `it is about ${feed.name}` : ""],
+    [hit * (1.4 + 1.6 * (1 - d.odd / 100)) * (item.kind === "video" ? 1 : 0.45), hit > 0.6 && !meant && (item.fit === 2 || item.fit === undefined) ? `it is about ${feed.name}` : ""],
     [chosen ? 0.9 : 0, ""],
     [Math.exp(-days / 30) * 0.7, days < 4 && want("fresh") < 0.2 ? "it just came out" : ""],
     [since && (item.picked || item.at) && Date.parse(item.picked || item.at) > since ? 0.9 : 0, "it is new since you were last here"],
@@ -160,7 +165,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
 
 /** What this feed could show at all: not handled, not banned, not a repeat, and on topic. */
 export function candidates(feed, items) {
-  const less = banned(feed.less || ""), q = words(feed.query), ids = new Set(), titles = new Set();
+  const less = banned(feed.less || ""), q = words(about(feed)), ids = new Set(), titles = new Set();
   return [...(feed.sent || []), ...items].filter((i) => {
     // Whoever made it: something about another subject has no place here unless its owner sent it.
     if (feed.profile.done[i.id] || ids.has(i.id) || (i.fit === 0 && !i.sent)) return false;
