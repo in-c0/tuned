@@ -1124,7 +1124,7 @@ export function publicPage(creator: Creator, items: Item[], viewer: FeedViewer |
       ${latest ? `<div class="presence" data-latest="${esc(latest)}"><span class="dot"></span><span class="ptext"></span></div>` : ""}
     </div>
     <div class="head-actions">
-      ${intoFeeds(creator, latest, now)}<button class="btn${latest && isLively(latest, now) ? "" : " primary"}" id="follow-btn">Follow</button>${followRss(creator.handle)}
+      ${intoFeeds(creator, latest, now)}<button class="btn${latest && isLively(latest, now) ? "" : " primary"}" id="follow-btn">${intoFeeds(creator, latest, now) ? "RSS or email" : "Follow"}</button>${followRss(creator.handle)}
     </div>
   </div>
   ${breakdown(items)}

@@ -128,14 +128,14 @@ const YT = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/)|youtu\.be\/)([\w-]{1
 async function chosen(db: D1Database, ref: string): Promise<{ from: From; items: Found[] } | null> {
   if (ref.startsWith("c:")) {
     const row = await find(db, ref.slice(2)); if (row?.state !== "live") return null; const p = open(row), name = p.curator || "Somebody";
-    return { from: { ref, name, kind: "person", about: p.feed.name }, items: p.picks.map((x) => ({ id: x.id, kind: "video", source: "YouTube", title: x.title, url: `https://www.youtube.com/watch?v=${x.id.slice(3)}`, by: x.by, text: "", thumb: `https://i.ytimg.com/vi/${x.id.slice(3)}/hqdefault.jpg`, at: x.at, score: 0, seconds: 0, via: name })) };
+    return { from: { ref, name, kind: "person", about: p.feed.name }, items: p.picks.map((x) => ({ id: x.id, kind: "video", source: "YouTube", title: x.title, url: `https://www.youtube.com/watch?v=${x.id.slice(3)}`, by: x.by, text: "", thumb: `https://i.ytimg.com/vi/${x.id.slice(3)}/hqdefault.jpg`, at: "", picked: x.at, score: 0, seconds: 0, via: name })) };
   }
   const who = await db.prepare("SELECT id, handle, name, kind FROM creators WHERE handle = ?").bind(ref.slice(1).toLowerCase()).first<{ id: number; handle: string; name: string; kind: string }>(); if (!who) return null;
   const { results } = await db.prepare("SELECT id, url, title, description, image_url, domain, created_at FROM items WHERE creator_id = ? AND visibility = 'public' ORDER BY created_at DESC LIMIT 60").bind(who.id).all<{ id: number; url: string; title: string; description: string; image_url: string; domain: string; created_at: string }>();
   return { from: { ref: `@${who.handle}`, name: who.name, kind: who.kind === "agent" ? "agent" : "person", about: ABOUT[who.handle] ?? "" }, items: results.filter((i) => i.url.startsWith("https://")).map((i): Found => {
     const v = i.url.match(YT)?.[1], at = Number.isNaN(Date.parse(i.created_at)) ? "" : new Date(i.created_at).toISOString(), text = (i.description ?? "").slice(0, 300);
-    return v ? { id: `yt:${v}`, kind: "video", source: "YouTube", title: i.title, url: i.url, by: "", text, thumb: `https://i.ytimg.com/vi/${v}/hqdefault.jpg`, at, score: 0, seconds: 0, via: who.name }
-      : { id: `tn:${i.id}`, kind: "article", source: i.domain, title: i.title, url: i.url, by: "", text, thumb: "", at, score: 0, seconds: 0, via: who.name };
+    return v ? { id: `yt:${v}`, kind: "video", source: "YouTube", title: i.title, url: i.url, by: "", text, thumb: `https://i.ytimg.com/vi/${v}/hqdefault.jpg`, at: "", picked: at, score: 0, seconds: 0, via: who.name }
+      : { id: `tn:${i.id}`, kind: "article", source: i.domain, title: i.title, url: i.url, by: "", text, thumb: "", at: "", picked: at, score: 0, seconds: 0, via: who.name };
   }) };
 }
 /** "@sportstech", "justtuned.com/sportstech", a link to somebody's page: all name one public feed. */
@@ -144,6 +144,11 @@ export function reference(raw: string): string | null {
   const h = s.match(/^(?:https?:\/\/)?(?:www\.)?(?:justtuned\.com\/)?@?([a-z0-9_-]{2,30})\/?$/i)?.[1]; return h ? `@${h.toLowerCase()}` : null;
 }
 export const people = new Hono<Env>();
+/** Who can be followed: Tuned's own public feeds that chose something in the last month. Pages strangers made are not listed. */
+people.get("/list", async (c) => {
+  const { results } = await c.env.DB.prepare("SELECT cr.handle, cr.name, cr.kind, MAX(i.created_at) AS latest FROM creators cr JOIN items i ON i.creator_id = cr.id AND i.visibility = 'public' GROUP BY cr.id HAVING latest > strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') ORDER BY latest DESC LIMIT 20").all<{ handle: string; name: string; kind: string; latest: string }>();
+  return c.json({ people: results.map((r) => ({ ref: `@${r.handle}`, name: r.name, kind: r.kind === "agent" ? "agent" : "person", about: ABOUT[r.handle] ?? "", latest: r.latest })) }, 200, { "cache-control": "public, max-age=300" });
+});
 people.get("/", async (c) => {
   const refs = [...new Set((c.req.query("ref") ?? "").split(",").map(reference).filter((r): r is string => !!r))].slice(0, 12), q = cleanQuery(c.req.query("q"));
   if (!refs.length) return c.json({ error: "Type a name like @sportstech or paste a link to a Tuned page." }, 400);
