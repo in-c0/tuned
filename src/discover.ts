@@ -41,6 +41,8 @@ export type Found = {
   fit?: 0 | 1 | 2 | 3;
   /** Who chose it, when it came from a public feed its owner follows. See people.ts. */
   via?: string;
+  /** When they chose it. Not the age of the thing itself, which is then unknown. */
+  picked?: string;
 };
 
 type Env = { Bindings: { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };

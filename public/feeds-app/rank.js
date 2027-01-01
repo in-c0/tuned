@@ -133,7 +133,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
     [hit * (1.4 + 1.6 * (1 - d.odd / 100)) * (item.kind === "video" ? 1 : 0.45), hit > 0.6 ? `it is about ${feed.name}` : ""],
     [chosen ? 0.9 : 0, ""],
     [Math.exp(-days / 30) * 0.7, days < 4 && want("fresh") < 0.2 ? "it just came out" : ""],
-    [since && item.at && Date.parse(item.at) > since ? 0.9 : 0, "it is new since you were last here"],
+    [since && (item.picked || item.at) && Date.parse(item.picked || item.at) > since ? 0.9 : 0, "it is new since you were last here"],
     [item.top ? 0.35 - want("fresh") * 0.6 : 0, item.top && want("fresh") <= 0.4 ? `it is one of ${item.by}'s most watched` : ""],
     [pull("credible"), says("credible", "it leans on evidence", "it is somebody's own take")],
     [pull("fresh"), says("fresh", days < 4 ? "it just came out" : "it is recent", "it has stood the test of time")],
@@ -168,7 +168,9 @@ export function candidates(feed, items) {
     if (less.length) { const t = flat(`${i.title} ${i.by}`); if (less.some((w) => contains(t, w))) return false; }
     const same = `${i.by}|${flat(i.title)}`; if (titles.has(same)) return false; titles.add(same);
     // A search engine's idea of a match is loose; a chosen channel's video is on topic by choice.
-    if (i.sent || i.via || i.kind === "video" || !q.length) return true;
+    // What somebody else chose comes in only when it is about this: read and found so, chosen for the same interest, or saying so itself.
+    if (i.via && !i.sent) return i.fit === 2 || i.fit !== 1 && (i.home || [words(feed.name), q].some((w) => w.length > 0 && w.every(reader(`${i.title} ${i.text}`))));
+    if (i.sent || i.kind === "video" || !q.length) return true;
     const title = reader(i.title), all = reader(`${i.title} ${i.text}`);
     // Two words mean both: "fly tying" is not a no-fly zone.
     return (q.length < 3 ? q.every(title) : q.filter(title).length * 2 >= q.length) || q.every(all);
@@ -194,7 +196,7 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
     const [x] = pool.splice(best, 1); out.push(x); run.push(x);
   }
   // The tile said something is new. One such thing is therefore in sight, whatever else the dials prefer.
-  if (since && !after.length) { const i = out.findIndex((x) => x.item.at && Date.parse(x.item.at) > since); if (i > 2) out.splice(2, 0, ...out.splice(i, 1)); }
+  if (since && !after.length) { const i = out.findIndex((x) => Date.parse(x.item.picked || x.item.at || 0) > since); if (i > 2) out.splice(2, 0, ...out.splice(i, 1)); }
   return out;
 }
 

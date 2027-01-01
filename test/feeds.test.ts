@@ -134,6 +134,17 @@ describe("a feed knows how far its owner is", () => {
   });
 });
 
+describe("what somebody else chose", () => {
+  const via = (id: string, title: string, over = {}) => item(id, title, { via: "Mina", at: "", picked: "2026-12-30T12:00:00Z", ...over }), ids = (items: any[]) => rank(feed(), items, NOW).map((r: any) => r.item.id);
+  it("comes in only when it is about the interest, or cannot be read but says so or was chosen for the same one", () => {
+    expect(ids([via("a", "Kimchi at home"), via("b", "Kimchi at home 2", { fit: 1 }), via("c", "Kimchi at home 3", { fit: 0 })])).toEqual([]);
+    expect(ids([via("d", "A rule nobody broke", { fit: 2 })])).toEqual(["d"]); expect(ids([via("e", "Quantum physics leaps"), via("g", "Quantum of solace")])).toEqual(["e"]); expect(ids([via("f", "Spooky", { home: 1 })])).toEqual(["f"]);
+  });
+  it("is not called new because it was chosen today", () => {
+    const why = rank(feed(), [via("d", "Old thing", { fit: 2 })], NOW)[0].why.join(); expect(why).toContain("chosen by Mina"); expect(why).not.toMatch(/just came out|recent/);
+  });
+});
+
 describe("a page somebody publishes", () => {
   const A = "yt:aaaaaaaaaaa", B = "yt:bbbbbbbbbbb", GONE = "yt:ggggggggggg";
   const oembed = () => vi.stubGlobal("fetch", async (u: string) => (String(u).includes("ggggggggggg") ? new Response("no", { status: 404 }) : Response.json({ title: "Real title <b>", author_name: "Real maker" })));
@@ -171,6 +182,8 @@ describe("a page somebody publishes", () => {
     for (const [url, title, v] of [["https://www.youtube.com/watch?v=ccccccccccc", "Shown", "public"], ["https://x.test/p", "Hidden thing", "hidden"]]) await db.prepare("INSERT INTO items (creator_id, url, title, visibility, domain) VALUES (?, ?, ?, ?, 'x.test')").bind(who!.id, url, title, v).run();
     const said = (await (await call("GET", `/api/people?ref=${encodeURIComponent(`@LabBot,https://justtuned.com/c/${id}`)}&q=pottery`)).json()) as any;
     expect(said.from.map((f: any) => f.kind)).toEqual(["agent", "person"]); expect(said.items.map((i: any) => i.via)).toEqual(["Lab Bot", "Mina", "Mina"]); expect(JSON.stringify(said)).not.toMatch(/Hidden thing|tok-labbot/);
+    expect(said.items.every((i: any) => i.at === "" && i.picked)).toBe(true);
+    const listed = (await (await call("GET", "/api/people/list")).json()) as any; expect(listed.people.find((p: any) => p.ref === "@labbot")).toMatchObject({ kind: "agent" }); expect(JSON.stringify(listed)).not.toMatch(/Mina|tok-/);
     expect((await call("GET", "/api/people?ref=@nobody-here")).status).toBe(404);
   });
 });
