@@ -1,7 +1,7 @@
 // The shipped extension, unchanged, in a real Chromium against a stand-in for YouTube that has one active
 // channel per browser, as YouTube does. It shows that our side works. It does not show that YouTube answers
 // as the stand-in does: that needs somebody's real channels (loops/channels/README.md).
-//   npx wrangler dev --local --port 8787 &   node qa/youtube-channels.mjs [folder for screenshots]
+//   npx wrangler dev --local --port 8787 &   node qa/youtube-channels.mjs [folder for screenshots]   (SCALE=1 gives the 1280 x 800 the Chrome Web Store asks for)
 import { createRequire } from "node:module";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,7 +19,7 @@ const list = () => `)]}'\n${JSON.stringify({ data: { actions: [{ getMultiPageMen
 const page = (path) => `<!doctype html><title>YouTube stand-in</title><body style="font:16px sans-serif;margin:0;background:#fff"><h1 style="padding:16px">Stand-in, signed in as ${yt.active}</h1><div style="display:flex;gap:16px;padding:16px">${[V1, V2].map((v) => `<a id="t-${v}" href="/watch?v=${v}" style="display:block;width:320px;height:180px;background:#cdd"><img alt="" width="320" height="180" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>`).join("")}</div>
 ${path.startsWith("/watch") ? `<canvas hidden></canvas><video muted width="320"></video><script>const c=document.querySelector("canvas"),x=c.getContext("2d");setInterval(()=>x.fillRect(Math.random()*99,0,9,9),40);const v=document.querySelector("video");v.srcObject=c.captureStream(25);v.play().catch(()=>{})</script>` : ""}`;
 
-const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "tuned-")), { channel: "chromium", viewport: { width: 1280, height: 860 }, deviceScaleFactor: SHOTS ? 2 : 1, args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`] });
+const ctx = await chromium.launchPersistentContext(mkdtempSync(join(tmpdir(), "tuned-")), { channel: "chromium", viewport: { width: 1280, height: 800 }, deviceScaleFactor: SHOTS ? Number(process.env.SCALE || 2) : 1, args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`] });
 ctx.setDefaultTimeout(8000);
 const errors = []; ctx.on("page", (p) => p.on("pageerror", (e) => errors.push(String(e))));
 await ctx.route(/^https:\/\/www\.youtube\.com\//, (r) => {
@@ -33,7 +33,7 @@ await ctx.route(/^https:\/\/www\.youtube\.com\//, (r) => {
 await ctx.route(/^https:\/\/justtuned\.com\//, async (r) => { const u = new URL(r.request().url()); const a = await fetch(LOCAL + u.pathname + u.search, { method: r.request().method(), body: r.request().postData() || undefined, headers: { "content-type": r.request().headers()["content-type"] || "text/plain" } }); await r.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }); });
 await ctx.route(/youtube-nocookie|ytimg|openalex|itunes/, (r) => r.fulfill({ body: "" }));
 
-const shot = (p, n) => SHOTS && p.screenshot({ path: join(SHOTS, `${n}.png`) });
+const shot = (p, n) => SHOTS && p.screenshot({ path: join(SHOTS, `${n}.png`), animations: "disabled" });
 const step = async (name, fn) => { await fn(); console.log("ok  ", name); };
 const ui = (p) => p.evaluate(() => document.querySelector("tuned-for-youtube") && 1);
 // The extension's own screen is in a closed shadow root, so it is reached the way a person reaches it: keyboard and pointer.
@@ -78,7 +78,7 @@ await step("Watch in…: a video for another interest opens there, in two presse
   await title(y, /as 333/); assert.equal(y.url(), `https://www.youtube.com/watch?v=${V2}`); await until(() => playing(y), "the video never started"); await shot(y, "7-arrived");
 });
 await step("one press goes back to where they were", async () => {
-  await y.waitForTimeout(200); await y.mouse.click(330, 860 - 38); await title(y, /as 222/); assert.equal(new URL(y.url()).pathname, "/");
+  await y.waitForTimeout(200); await y.mouse.click(330, 800 - 38); await title(y, /as 222/); assert.equal(new URL(y.url()).pathname, "/");
 });
 await step("a switch YouTube did not make is noticed, and nothing plays", async () => {
   yt.deaf = true; await y.waitForTimeout(300);
