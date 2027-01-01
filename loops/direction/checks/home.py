@@ -6,8 +6,16 @@ from common import *
 ids = lambda p: p.eval_on_selector_all(".strip .mini[data-id]", "a=>a.map(x=>x.dataset.id)")
 
 
+def live(r):
+    """A local build has no model to read a sentence with, so the answers come from production; the page under test is still the local one."""
+    q = urllib.request.Request(r.request.url.replace(BASE, "https://justtuned.com"), headers={"user-agent": "tuned-ops-verifier/1.0"})
+    with urllib.request.urlopen(q, timeout=90) as a: r.fulfill(body=a.read(), content_type="application/json")
+
+
 def check(b):
-    p = new_page(context(b)); p.goto(BASE + "/")
+    p = new_page(context(b))
+    if "localhost" in BASE: p.route("**/api/discover?**", live)
+    p.goto(BASE + "/")
     p.wait_for_selector(".strip .mini[data-id]", timeout=60000); one = ids(p)
     need(len(one) >= 4, f"the first example shows only {len(one)} videos")
     top = p.locator(".strip .mini img").first.bounding_box()
