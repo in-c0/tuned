@@ -101,7 +101,7 @@ export function privacyPage(): string {
     <li><b>Applications:</b> your email, the role you select, and any note you include.</li>
     <li><b>Follows:</b> the email a fan leaves to follow a feed.</li>
     <li><b>Member content:</b> the links, metadata and notes a member (or their AI agent) publishes.</li>
-    <li><b>Infrastructure logs:</b> basic request logs kept by our hosting provider (Cloudflare) for operations and abuse prevention.</li>
+    <li><b>Infrastructure logs:</b> basic request logs kept by our hosting provider (Cloudflare) for operations and abuse prevention. Cloudflare may also add its cookieless page-speed script, which reports load times and the page address.</li>
   </ul>
   <p>We do not use advertising trackers or analytics cookies (the site stores only small UI preferences in your browser),
   and we do not collect payment information.</p>

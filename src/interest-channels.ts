@@ -13,7 +13,7 @@ import type { AiRunner } from "./context";
 import { lookup } from "./catalog";
 import { unxml } from "./discover";
 import { intentOf, isSentence, type Intent } from "./intent";
-import { deepen, pooled } from "./pool";
+import { deepen, maySearch, pooled } from "./pool";
 
 export type Channel = { id: string; name: string };
 export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy"; near?: string; looked?: Looked; thin?: true; intent?: Read };
@@ -194,10 +194,10 @@ async function remembered(q: string, ai: AiRunner, looked_: Looked): Promise<See
   return seen;
 }
 
-async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]> {
+async function propose(q: string, env: Env, looked_: Looked, search = true): Promise<Channel[]> {
   if (!env.AI) throw new CouldNotLook("no model");
   let seen: Seen[] = [];
-  if (env.YOUTUBE_API_KEY) try {
+  if (search && env.YOUTUBE_API_KEY && await maySearch(env.DB)) try {
     const ids = await searched(q, env.YOUTUBE_API_KEY);
     seen = (await Promise.all(ids.map((id) => published(id)))).filter((c): c is Seen => !!c && c !== "unsure");
     looked_.named = ids.length; looked_.by = "youtube-search";
@@ -238,7 +238,7 @@ export async function channelsFor(q: string, env: Env, address = "", seen: (name
     if (!may) { seen("interest_limited"); return { channels: had?.channels ?? [], by: had ? "model" : "busy", ...(known ? { intent: shown(known) } : {}) }; }
     const intent = known ?? await intentOf(q, env);
     if (intent) {
-      const pool = await deepen(q, intent, env, address, later, seen) ?? had;
+      const pool = await deepen(q, intent, env, address, later, seen, async () => (await plainChannels(intent.subject, env, "", seen, false)).channels) ?? had;
       if (pool && (pool.channels.length || pool.items.length)) return { channels: pool.channels, by: "model", intent: shown(intent) };
       // No search today: makers from memory, for the subject in the field's own words.
       const plain = await plainChannels(intent.subject, env, "", seen);
@@ -247,7 +247,7 @@ export async function channelsFor(q: string, env: Env, address = "", seen: (name
   }
   return plainChannels(q, env, address, seen);
 }
-async function plainChannels(q: string, env: Env, address: string, seen: (name: string) => void): Promise<Answer> {
+async function plainChannels(q: string, env: Env, address: string, seen: (name: string) => void, search = true): Promise<Answer> {
   const listed = lookup(q.toLowerCase());
   // The number goes up when answers are found in a better way, so that old ones are asked again.
   const phrase = `9|${q.toLowerCase()}`;
@@ -263,7 +263,7 @@ async function plainChannels(q: string, env: Env, address: string, seen: (name: 
     else if (address && !(await underDailyLimit(env.DB, `look:${address}`, MAX_LOOKUPS_PER_ADDRESS))) { unsure = true; seen("interest_limited"); }
     else if (!(await mayAsk(env.DB))) { unsure = true; seen("interest_capped"); }
     else {
-      const now = await propose(q, env, (looked = { named: 0, real: 0, kept: 0 }));
+      const now = await propose(q, env, (looked = { named: 0, real: 0, kept: 0 }), search);
       // A model that stopped answering is noticed here and not weeks later.
       if (looked.not) seen("interest_standin");
       found = [...now, ...found.filter((c) => !now.some((n) => n.id === c.id))].slice(0, 9);

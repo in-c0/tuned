@@ -49,7 +49,8 @@ const sharedStart = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i])
 const near = (mine, joined, t) => sharedStart(joined, t) > 5 || mine.has(t) || joined.includes(t) && t.length > 5 || [...mine].some((m) => Math.min(m.length, t.length) > 3 && (t.startsWith(m) || m.startsWith(t)));
 /** Teach ONE feed. The caller chooses which; nothing here can reach a second one. */
 export function learn(feed, item, delta, at = Date.now()) {
-  const mine = own(feed), joined = [...mine].join("");
+  // In a sentence every word was chosen. Turning down one teardown is not turning down teardowns.
+  const mine = new Set([...own(feed), ...words(feed.query)]), joined = [...own(feed)].join("");
   feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !/^\d/.test(t) && !near(mine, joined, t)), b: item.by || "" }];
   Object.assign(feed.profile, taught(feed.lessons)); return feed.profile;
 }
@@ -131,7 +132,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   const parts = [
     // Read on its own against the interest (src/fit.ts). A neighbour is for people who like surprises.
     [item.fit === 1 ? -0.5 - 3 * (1 - d.odd / 100) : 0, ""],
-    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && !item.path && (meant || hit <= 0.6) ? (meant ? "it fits what you asked for" : `it is about ${feed.name}`) : ""],
+    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && !item.path && (meant || hit <= 0.6) ? (meant ? (item.worth ?? 5) >= 7 ? "it fits what you asked for" : "it is the nearest we found to what you asked for" : `it is about ${feed.name}`) : ""],
     // A direction its owner let this feed take.
     [item.path ? 0.4 : 0, item.path ? `it is about ${item.path}, which you added` : ""],
     // For a sentence every item also has how much somebody who wrote it would get from it.
@@ -143,7 +144,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
     [since && (item.picked || item.at) && Date.parse(item.picked || item.at) > since ? 0.9 : 0, "it is new since you were last here"],
     [item.top ? 0.35 - want("fresh") * 0.6 : 0, item.top && want("fresh") <= 0.4 ? `it is one of ${item.by}'s most watched` : ""],
     [pull("credible"), says("credible", "it leans on evidence", "it is somebody's own take")],
-    [pull("fresh"), says("fresh", days < 4 ? "it just came out" : "it is recent", "it has stood the test of time")],
+    [pull("fresh"), says("fresh", days < 4 ? "it just came out" : "it is recent", "it is an older one")],
     [pull("hard"), says("hard", "it makes you think", "it is easy to follow")],
     [pull("fun"), says("fun", "it is fun to watch", "it gets to the point")],
     [hash(`${feed.id}|${item.id}|${day}`) * 2.2 * (d.odd / 100) ** 1.5, d.odd >= 50 ? "it is a wildcard for today" : ""],
