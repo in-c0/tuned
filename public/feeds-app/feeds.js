@@ -135,6 +135,7 @@ function load(f) {
 // ---------- wall ----------
 let filter = "", wallAt = 0;
 const top = `<header class="top"><a class="mark" href="/">tuned.</a>`;
+const small = `<p class="note small"><a href="/privacy">What leaves your browser</a> · <a href="/explore">Public feeds of people and agents</a></p>`;
 const tile = (f) => `<button class="tile${/\S{12}/.test(f.name) ? " long" : ""}" data-open="${f.id}" style="${paint(f)};view-transition-name:f-${f.id}"><b>${esc(f.name)}</b><img class="peek" alt="" hidden><span class="n"></span></button>`;
 const newTile = `<button class="tile plain" data-new><b>New interest</b><span class="plus" aria-hidden="true">+</span></button>`;
 const inApp = () => (navigator.userAgent.match(/Instagram|TikTok|musical_ly|FBAN|FBAV|Snapchat|Threads/) || [""])[0].replace(/FBA[NV]/, "Facebook").replace("musical_ly", "TikTok");
@@ -149,7 +150,7 @@ function wall() {
   ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
   <div class="wall">${many ? newTile : ""}${state.feeds.map(tile).join("")}
   ${many ? "" : newTile}
-  <button class="tile plain" data-surprise><b>Surprise me</b><span class="n">Something you never asked for</span></button></div></div>`;
+  <button class="tile plain" data-surprise><b>Surprise me</b><span class="n">Something you never asked for</span></button></div>${small}</div>`;
   const apply = () => app.querySelectorAll("[data-open]").forEach((t) => { t.hidden = many && !byId(t.dataset.open)?.name.toLowerCase().includes(filter.toLowerCase()); });
   const fi = app.querySelector(".find"); if (fi) { fi.oninput = () => { filter = fi.value; apply(); }; apply(); }
   // Tiles fill in as they scroll into view, so a wall of a hundred does not fire a hundred requests.
@@ -180,6 +181,7 @@ function welcome() {
   <p class="note">Already switching between YouTube channels to keep them apart? <button data-tube>Bring them here</button></p>
   <h2 class="or">Or begin with one of these</h2>
   <div class="wall" id="picks"></div>
+  ${small}
   <div class="dock" hidden><button class="big" id="go" disabled></button></div></div>`;
   demo();
   const go = document.getElementById("go"), grid = document.getElementById("picks"), form = app.querySelector("form");
@@ -192,7 +194,8 @@ function welcome() {
   const toggle = (n) => { picks = isOn(n) ? picks.filter((p) => !same(p.name, n)) : [make(n, picks), ...picks]; };
   grid.onclick = (e) => { const b = e.target.closest("[data-name]"); if (!b) return; e.stopPropagation(); toggle(b.dataset.name); show(); [...grid.children].find((x) => x.dataset.name === b.dataset.name)?.focus(); };
   const take = () => { const n = form.n.value.trim(); if (!n) return false; if (!isOn(n)) { toggle(n); typed(picks[0]); } form.reset(); show(); reached("typed"); return true; };
-  form.onsubmit = (e) => { e.preventDefault(); take(); };
+  // Somebody who wrote a whole sentence has said what they came for.
+  form.onsubmit = (e) => { e.preventDefault(); const alone = !picks.length; if (take() && alone && picks[0].query.trim().split(/\s+/).length > 3) go.click(); };
   // A word still in the box when Start is pressed was meant.
   form.n.oninput = () => { if (form.n.value.trim()) { go.parentElement.hidden = false; go.disabled = false; go.textContent = `Start with “${form.n.value.trim().slice(0, 24)}”`; } else show(); };
   go.onclick = () => { take(); if (!picks.length) return; const mine = picks; picks = []; store.add(...mine); warnIfBlocked(); reached("started"); if (mine.length === 1) open(mine[0].id); else { morph(wall); scrollTo(0, 0); } };
@@ -509,7 +512,7 @@ function algoDialog(f) {
   const pick = (x) => ({ name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), paths: x.paths.map((p) => ({ ...p })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
   const chips = (o, of) => Object.entries(o).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 40).map(([t, w]) => `<button class="chip ${w < 0 ? "minus" : ""}" data-forget="${of}" data-key="${esc(t)}" aria-label="Forget ${esc(t)}, which you want ${w < 0 ? "less" : "more"} of">${w < 0 ? "−" : "+"} ${esc(t)}</button>`).join("");
   const n = f.profile.basics, learned = (n ? `<button class="chip" data-forget="basics" data-key="basics" aria-label="Forget that you know the basics here">You know the basics${n < 3 ? `, ${n} of 3 sure` : ""}</button>` : "") + chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
-  const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it. Watching changes nothing here. You do.</p>
+  const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it. Watching teaches it nothing: what you watched only moves to Seen. You do the rest.</p>
   <label class="field what">What it should bring you<textarea data-f="query" maxlength="200" rows="2" placeholder="The subject, the level, what to leave out">${esc(f.query)}</textarea></label>${meaning(f) ? `<p class="lead">Read as: ${said(f)}.</p>` : ""}
   ${DIALS.map(([k, n, lo, hi]) => `<label class="dial"><span>${n}</span><output>${f.dials[k]}%</output><input type="range" min="0" max="100" step="5" data-dial="${k}" value="${f.dials[k]}" style="--p:${f.dials[k]}%"><small>${esc(lo)}</small><small>${esc(hi)}</small></label>`).join("")}
   <div class="sec"><h4>YouTube channels</h4><div class="chips" id="chs"></div><form class="row" style="margin-top:10px"><input name="u" placeholder="Channel name or link" aria-label="Add a YouTube channel" autocapitalize="off"><button class="line">Add</button></form><p class="err" role="alert"></p></div>
@@ -575,12 +578,13 @@ function importDialog(raw) {
 
 // ---------- keeping feeds ----------
 function keepDialog() {
-  const d = dialog("Your feeds, anywhere", `<p class="lead">No account. This link is the key: open it on another phone or computer and your feeds are there, in step with these. We store them scrambled and cannot read them. Anyone who has the link can, so treat it like a password.</p>
-  <div class="row"><input data-keep-link readonly aria-label="Your link" placeholder="Making your link…" value="${esc(store.keepLink())}"><button class="big" data-copy autofocus>Copy</button></div><p class="err" role="alert"></p>
+  const d = dialog("Your feeds, anywhere", `<p class="lead">No account. This link is the key: open it on another phone or computer and your feeds are there, in step with these. ${store.isKept() ? "" : "Making it sends a copy of your feeds to us, scrambled before it leaves this browser. "}We cannot read it. Anyone who has the link can, so treat it like a password.</p>
+  <div class="row">${store.isKept() ? "" : `<button class="big" data-make autofocus>Make my link</button>`}<input data-keep-link readonly aria-label="Your link" placeholder="Making your link…" value="${esc(store.keepLink())}" ${store.isKept() ? "" : "hidden"}><button class="big" data-copy ${store.isKept() ? "autofocus" : "hidden"}>Copy</button></div><p class="err" role="alert"></p>
   <div class="sec"><h4>Or a file</h4><div class="row"><button class="line" data-save>Save a file</button><label class="line file">Open a file<input type="file" accept=".json,application/json"></label></div></div>
   <div class="sec" data-stop ${store.isKept() ? "" : "hidden"}><button class="line bad">Delete the online copy</button><p class="lead" style="margin-top:8px">The feeds in this browser stay.</p></div>`);
   const box = d.querySelector("[data-keep-link]"), er = d.querySelector(".err");
-  if (!store.isKept()) store.startKeeping().then((l) => { box.value = l; d.querySelector("[data-stop]").hidden = false; }).catch(() => { box.placeholder = "No link right now"; er.textContent = "The link could not be made. Your feeds are safe here; saving a file works too."; });
+  // Nothing leaves before the button that says so is pressed.
+  const mk = d.querySelector("[data-make]"); if (mk) mk.onclick = () => { mk.hidden = true; box.hidden = false; const c = d.querySelector("[data-copy]"); c.hidden = false; c.focus(); store.startKeeping().then((l) => { box.value = l; d.querySelector("[data-stop]").hidden = false; }).catch(() => { box.placeholder = "No link right now"; er.textContent = "The link could not be made. Your feeds are safe here; saving a file works too."; }); };
   box.onfocus = () => box.select();
   d.querySelector("[data-copy]").onclick = (e) => box.value && copy(box.value, e.target);
   d.querySelector("[data-save]").onclick = () => { const l = document.createElement("a"); l.href = URL.createObjectURL(new Blob([JSON.stringify({ tuned: 1, feeds: state.feeds }, null, 1)], { type: "application/json" })); l.download = "my-feeds.tuned.json"; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 1000); };
@@ -688,7 +692,7 @@ document.addEventListener("click", (e) => {
   if ("demoOpen" in s) return openDemo(s.id);
   if ("people" in s) return peopleDialog();
   if ("grow" in s) return growDialog(current);
-  if ("growNo" in s) { edit(current, () => { current.grown = keptHere(current).length; }, true); document.getElementById("ask").innerHTML = ""; return; }
+  if ("growNo" in s) { edit(current, () => { current.grown = keptHere(current).length; }, true); document.querySelectorAll(".grow").forEach((g) => g.remove()); return; }
   if ("publish" in s) return publishDialog(current);
   if ("algo" in s) return current.temp ? keepTemp() : algoDialog(current);
   if ("retry" in s) return feedView(current);
@@ -718,6 +722,8 @@ function more(a, b, item) {
   if (!edit(f, () => { if (undo) unlearn(f, item, 1); else { learn(f, item, 1); f.liked = [{ item: { ...item, text: "" }, at: Date.now() }, ...f.liked.filter((l) => l.item.id !== item.id)].slice(0, 120); } if (undo) f.log = f.log.filter((l) => l.did !== "More" || l.item.id !== item.id); })) return gone();
   b.classList.toggle("on", !undo); b.setAttribute("aria-pressed", !undo);
   const moved = draw(place(a) + 1); reached("steered"); tellOnce(a); showPublish();
+  // The offer comes where the finger is, not at the top of a page somebody has scrolled past.
+  const g = document.querySelector("#ask .grow"); if (g && !undo) a.append(g);
   toast(undo ? "Taken back" : moved ? `More like it. ${moved} moved up below` : `More like it, as ${f.name} finds it`);
 }
 function surprise() {

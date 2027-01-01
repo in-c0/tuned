@@ -49,7 +49,8 @@ const sharedStart = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i])
 const near = (mine, joined, t) => sharedStart(joined, t) > 5 || mine.has(t) || joined.includes(t) && t.length > 5 || [...mine].some((m) => Math.min(m.length, t.length) > 3 && (t.startsWith(m) || m.startsWith(t)));
 /** Teach ONE feed. The caller chooses which; nothing here can reach a second one. */
 export function learn(feed, item, delta, at = Date.now()) {
-  const mine = own(feed), joined = [...mine].join("");
+  // In a sentence every word was chosen. Turning down one teardown is not turning down teardowns.
+  const mine = new Set([...own(feed), ...words(feed.query)]), joined = [...own(feed)].join("");
   feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !/^\d/.test(t) && !near(mine, joined, t)), b: item.by || "" }];
   Object.assign(feed.profile, taught(feed.lessons)); return feed.profile;
 }
@@ -131,7 +132,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   const parts = [
     // Read on its own against the interest (src/fit.ts). A neighbour is for people who like surprises.
     [item.fit === 1 ? -0.5 - 3 * (1 - d.odd / 100) : 0, ""],
-    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && !item.path && (meant || hit <= 0.6) ? (meant ? "it fits what you asked for" : `it is about ${feed.name}`) : ""],
+    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && !item.path && (meant || hit <= 0.6) ? (meant ? (item.worth ?? 5) >= 7 ? "it fits what you asked for" : "it is the nearest we found to what you asked for" : `it is about ${feed.name}`) : ""],
     // A direction its owner let this feed take.
     [item.path ? 0.4 : 0, item.path ? `it is about ${item.path}, which you added` : ""],
     // For a sentence every item also has how much somebody who wrote it would get from it.
@@ -143,7 +144,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
     [since && (item.picked || item.at) && Date.parse(item.picked || item.at) > since ? 0.9 : 0, "it is new since you were last here"],
     [item.top ? 0.35 - want("fresh") * 0.6 : 0, item.top && want("fresh") <= 0.4 ? `it is one of ${item.by}'s most watched` : ""],
     [pull("credible"), says("credible", "it leans on evidence", "it is somebody's own take")],
-    [pull("fresh"), says("fresh", days < 4 ? "it just came out" : "it is recent", "it has stood the test of time")],
+    [pull("fresh"), says("fresh", days < 4 ? "it just came out" : "it is recent", "it is an older one")],
     [pull("hard"), says("hard", "it makes you think", "it is easy to follow")],
     [pull("fun"), says("fun", "it is fun to watch", "it gets to the point")],
     [hash(`${feed.id}|${item.id}|${day}`) * 2.2 * (d.odd / 100) ** 1.5, d.odd >= 50 ? "it is a wildcard for today" : ""],
@@ -184,6 +185,15 @@ export function candidates(feed, items) {
   });
 }
 
+/** How much one title repeats another, 0 to 1. The feed's own words and those most of it shares say nothing, so in a feed about synapses "synapse" is free
+ *  and the sixth lecture on long-term potentiation is not. Nothing is hidden: the next one comes a little later. */
+function echoes(items, mine) {
+  const words = new Map(items.map((i) => [i.id, new Set(terms({ title: i.title }).filter((t) => !NOISE.has(t) && !mine.has(t)))])), df = {};
+  for (const w of words.values()) for (const t of w) df[t] = (df[t] || 0) + 1;
+  const weight = (t) => Math.max(0, 1 - df[t] / (0.3 * items.length)), sum = (w) => { let n = 0; for (const t of w) n += weight(t); return n; }, size = new Map([...words].map(([id, w]) => [id, sum(w)]));
+  return (a, b) => { const x = words.get(a.id), y = words.get(b.id); if (!x || !y) return 0; let n = 0; for (const t of x) if (y.has(t)) n += weight(t); return n ? n / Math.max(1.5, Math.min(size.get(a.id), size.get(b.id))) : 0; };
+}
+
 /** Order a feed. `after` holds what is already on screen above, so that the spread carries on from it. */
 export function rank(feed, items, now = Date.now(), after = [], since = 0) {
   const all = candidates(feed, items), stand = standing(all, now), liked = new Set((feed.lessons || []).filter((l) => l.d > 0 && !l.x).map((l) => l.k.slice(0, l.k.lastIndexOf("|")))), skip = new Set(after.map((i) => i.id));
@@ -191,13 +201,13 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
     // More was about others like it. Without this, the thing itself would win every time.
     .map((r) => (liked.has(r.item.id) && !r.item.sent ? { ...r, total: r.total - 2 } : r)).sort((a, b) => b.total - a.total);
   // Spread: each repeat of a maker in the recent run costs more than the one before.
-  const out = [], run = after.slice(-6).map((item) => ({ item }));
+  const out = [], run = after.slice(-6).map((item) => ({ item })), alike = echoes(pool.map((r) => r.item).concat(after.slice(-6)), own(feed));
   while (pool.length) {
     let best = 0, top = -Infinity;
     const recent = run.slice(-6);
     for (let i = 0; i < Math.min(pool.length, 90); i++) {
       const c = pool[i];
-      const s = c.total - [0, 0.6, 1.5, 3, 5, 7, 9][recent.filter((r) => r.item.by === c.item.by).length] - [0, 1.4, 3, 5, 7, 9, 9][c.item.via && !c.item.sent ? recent.filter((r) => r.item.via === c.item.via).length : 0] - (c.item.kind === "video" ? 0 : recent.filter((r) => r.item.kind === c.item.kind).length * 0.4);
+      const s = c.total - [0, 0.6, 1.5, 3, 5, 7, 9][recent.filter((r) => r.item.by === c.item.by).length] - [0, 1.4, 3, 5, 7, 9, 9][c.item.via && !c.item.sent ? recent.filter((r) => r.item.via === c.item.via).length : 0] - (c.item.kind === "video" ? 0 : recent.filter((r) => r.item.kind === c.item.kind).length * 0.4) - (c.item.sent ? 0 : Math.min(3, recent.reduce((n, r) => n + alike(c.item, r.item), 0)));
       if (s > top) { top = s; best = i; }
     }
     const [x] = pool.splice(best, 1); out.push(x); run.push(x);

@@ -64,6 +64,7 @@ def check(browser):
     keep = page.locator("[data-keep]:visible")
     need(keep.count(), "the wall offers no way to keep the feeds or move them to another phone")
     keep.first.click()
+    page.locator("dialog[open] [data-make]").click()  # since 2027-01-02 nothing is sent before this is pressed
     field = page.locator("dialog[open] input[data-keep-link]")
     field.wait_for()
     link = wait_until(lambda: re.match(r"https?://", field.input_value()) and field.input_value(), 12, page=page)

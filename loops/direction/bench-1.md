@@ -24,3 +24,10 @@ The weak cases (a professional, a grower of twenty years, falling asleep, humour
 On ten new sentences of that kind a "who" field was added to the reading and the searches were told to fit it. The field was filled correctly, and the searches came out
 nearly the same as without it in nine of ten: the model was already using it. So the fault is later, in what is judged or in what exists, and the field was not added.
 
+## Correction (2027-01-02): the YouTube arm was handicapped by our own code
+
+The comparison list asked YouTube's API for 20 results and then dropped everything under three minutes, the rule Tuned uses for its own feeds. Some searches came back
+empty that fill a page on YouTube itself (checked on the signed-out results page for "railway signal box lever frame interlocking": six ordinary videos on the first screen,
+ours had none). So the 1.3 for "YouTube, same sentence" is too low and must not be quoted. The comparison with the previous Tuned (7.6 against 2.8) is not affected.
+The list is now 50 results with one minute as the limit; bench-2 uses it.
+
