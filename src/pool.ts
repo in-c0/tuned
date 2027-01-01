@@ -38,14 +38,14 @@ export const seconds = (iso: string) => { const m = iso.match(/^P(?:(\d+)D)?T?(?
 const clean = (s: unknown, n: number) => (typeof s === "string" ? s.replace(/\bhttps?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, n) : "");
 
 type Made = Found & { channel: string };
-async function details(ids: string[], key: string): Promise<Made[]> {
+async function details(ids: string[], key: string, least = 180): Promise<Made[]> {
   const groups = Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => ids.slice(i * 50, i * 50 + 50));
   const got = await Promise.allSettled(groups.map((g) => api("videos", { part: "snippet,contentDetails,statistics", id: g.join(","), maxResults: "50" }, key)));
   const by = new Map<string, Made>();
   for (const g of got) if (g.status === "fulfilled") for (const v of g.value.items ?? []) {
     const s = v.snippet ?? {}, long = seconds(String(v.contentDetails?.duration ?? ""));
     // Under three minutes is a Short or a trailer, and something live has no end to judge.
-    if (!/^[\w-]{11}$/.test(v.id) || !/^UC[\w-]{22}$/.test(s.channelId) || long < 180 || (s.liveBroadcastContent && s.liveBroadcastContent !== "none")) continue;
+    if (!/^[\w-]{11}$/.test(v.id) || !/^UC[\w-]{22}$/.test(s.channelId) || long < least || (s.liveBroadcastContent && s.liveBroadcastContent !== "none")) continue;
     by.set(v.id, { id: `yt:${v.id}`, kind: "video", source: "YouTube", title: clean(s.title, 200), url: `https://www.youtube.com/watch?v=${v.id}`, by: clean(s.channelTitle, 80), text: clean(s.description, 300), thumb: `https://i.ytimg.com/vi/${v.id}/hqdefault.jpg`, at: String(s.publishedAt ?? ""), score: Number(v.statistics?.viewCount) || 0, seconds: long, channel: s.channelId });
   }
   return ids.flatMap((id) => by.get(id) ?? []);
@@ -63,11 +63,14 @@ export async function plainSearch(q: string, env: Env): Promise<Found[] | null> 
   if (!env.YOUTUBE_API_KEY) return null;
   try {
     await ensure(env.DB);
-    const k = `plain|${q.toLowerCase()}`, row = await env.DB.prepare("SELECT pool FROM interest_pool WHERE phrase = ?").bind(k).first<{ pool: string }>();
+    const k = `plain2|${q.toLowerCase()}`, row = await env.DB.prepare("SELECT pool FROM interest_pool WHERE phrase = ?").bind(k).first<{ pool: string }>();
     if (row) return JSON.parse(row.pool) as Found[];
     if (!(await underDailyLimit(env.DB, "yt-search", MAX_SEARCHES_PER_DAY))) return null;
-    const ids = ((await api("search", { part: "id", type: "video", maxResults: "20", safeSearch: "moderate", q, fields: "items/id/videoId" }, env.YOUTUBE_API_KEY)).items ?? []).map((i: any) => String(i.id?.videoId ?? ""));
-    const items = (await details(ids, env.YOUTUBE_API_KEY)).map(({ channel: _, ...i }) => i);
+    const ids = ((await api("search", { part: "id", type: "video", maxResults: "50", safeSearch: "moderate", q, fields: "items/id/videoId" }, env.YOUTUBE_API_KEY)).items ?? []).map((i: any) => String(i.id?.videoId ?? ""));
+    // A minute is enough here: YouTube's page lists short ordinary videos too. At three minutes and twenty results, as it was until
+    // 2027-01-02, some searches came back empty that fill a page on YouTube, which flattered us.
+    const items = (await details(ids, env.YOUTUBE_API_KEY, 60)).map(({ channel: _, ...i }) => i).slice(0, 20);
+    if (ids.length && !items.length) return null;
     await env.DB.prepare("INSERT OR REPLACE INTO interest_pool (phrase, pool) VALUES (?, ?)").bind(k, JSON.stringify(items)).run();
     return items;
   } catch { return null; }
