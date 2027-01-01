@@ -4,6 +4,8 @@
 import { env, createExecutionContext, waitOnExecutionContext } from "cloudflare:test";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import schemaSql from "../schema.sql?raw";
+// @ts-expect-error raw text
+import feedsJs from "../public/feeds-app/feeds.js?raw";
 import worker from "../src/index";
 import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
@@ -157,6 +159,15 @@ describe("what somebody else chose", () => {
   });
 });
 
+describe("the page itself", () => {
+  // A merge once kept "Bring them here" on the first screen and dropped what it does.
+  it("has an answer for every button it draws outside dialogs", () => {
+    const drawn = [...feedsJs.matchAll(/<button (?:class="(?:quiet|round|act)[^"]*" )?data-([a-z]+)[ >]/g)].map((m) => m[1]);
+    expect(drawn.length).toBeGreaterThan(8);
+    const silent = [...new Set(drawn)].filter((n) => !new RegExp(`"${n}" in s|s\\.${n}\\b|dataset\\.${n}\\b|\\[data-${n}\\]`).test(feedsJs)); expect(silent).toEqual([]);
+  });
+});
+
 describe("the name on a page", () => {
   it("cannot be an address or pass for us", () => {
     expect(nameOf("YouTube Official prize.site")).toBe(""); expect(nameOf("Mina K. and J.R.")).toBe("Mina K. and J.R."); expect(nameOf("지혜")).toBe("지혜");
@@ -195,7 +206,7 @@ describe("a page somebody publishes", () => {
     expect((await call("POST", `/api/public/${id}/report`, {}, { origin: "https://evil.test", "cf-connecting-ip": "198.51.100.9" })).status).toBe(403);
     await report("198.51.100.3"); expect((await call("GET", `/c/${id}`)).status).toBe(410); expect(((await (await call("GET", `/api/public/${id}`)).json()) as any).error).toBe("held");
     const key = { "x-admin-key": "test-admin-key" }; expect((await call("GET", "/api/public/reported")).status).toBe(401); expect((await call("POST", `/api/public/${id}/state`, { state: "live" })).status).toBe(401);
-    { expect(JSON.stringify(await (await call("GET", "/api/public/reported", undefined, key)).json())).toContain(id); await call("POST", `/api/public/${id}/state`, { state: "live" }, key); expect((await call("GET", `/c/${id}`)).status).toBe(200); }
+    { expect(JSON.stringify(await (await call("GET", "/api/public/reported", undefined, key)).json())).toContain(id); await call("POST", `/api/public/${id}/state`, { state: "live" }, key); await report("198.51.100.77"); expect((await call("GET", `/c/${id}`)).status).toBe(200); }
   });
   it("can be followed by name or link, and nothing private of an agent's feed comes along", async () => {
     oembed(); const db = env.DB as D1Database, { id } = await make();
