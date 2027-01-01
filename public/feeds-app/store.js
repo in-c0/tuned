@@ -9,7 +9,7 @@ const KEEP = "tuned.keep.v1";
 export const SOURCE_IDS = ["youtube", "shorts", "papers", "podcasts", "code", "discussions"];
 /** A feed learns from its last MAX_LESSONS lessons. */
 const MAX_LOG = 300, MAX_DONE = 4000, MAX_LESSONS = 500;
-const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", "people", "pub", "yt", ...DIALS.map(([k]) => `dial:${k}`)];
+const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", "people", "pub", "yt", "paths", ...DIALS.map(([k]) => `dial:${k}`)];
 const readSetting = (f, k) => (k.startsWith("dial:") ? f.dials[k.slice(5)] : f[k]);
 const writeSetting = (f, k, v) => { if (k.startsWith("dial:")) f.dials[k.slice(5)] = v; else f[k] = v; };
 
@@ -61,8 +61,10 @@ export function cleanFeed(f) {
   // The YouTube channel its owner keeps for this interest. No key: named by hand, so YouTube's picker asks.
   const yt = text(o.yt?.name, 80) ? { key: /^[0-9a-f]{24}$/.test(o.yt.key) ? o.yt.key : "", name: text(o.yt.name, 80), handle: text(o.yt.handle, 60) } : null;
   const liked = list(o.liked).map((l) => { const item = cleanItem(l?.item); return item && { item, at: time(l.at) || 1 }; }).filter(Boolean).slice(0, 120);
+  // Directions its owner let it take beside the sentence, each with the makers found for it.
+  const paths = list(o.paths).filter((p, i, all) => text(p?.q, 200).trim() && text(p?.label, 44).trim() && all.findIndex((x) => x?.q === p.q) === i).slice(0, 4).map((p) => ({ q: text(p.q, 200), label: text(p.label, 44), ...(list(p.channels).length ? { channels: list(p.channels).filter((c) => /^UC[\w-]{22}$/.test(c?.id)).slice(0, 9).map((c) => ({ id: c.id, name: text(c.name, 80) })) } : {}) }));
   return {
-    people, pub, yt, liked,
+    people, pub, yt, liked, paths, grown: +o.grown || 0,
     id: o.id, name, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#F2B705", query: text(o.query, 200), more: text(o.more, 200), less: text(o.less, 200), dials,
     src: SOURCE_IDS.filter((s) => list(o.src).includes(s)), channels, set: numbers(o.set, 1e14), lessons,
     profile: { ...taught(lessons), done: Object.fromEntries(done), back: numbers(p.back, 1e14), shown },
@@ -100,6 +102,7 @@ function mergeFeed(mine, theirs) {
   const liked = new Map(); for (const l of [...mine.liked, ...theirs.liked]) { const m = liked.get(l.item.id); if (!m || l.at > m.at) liked.set(l.item.id, l); }
   mine.liked = [...liked.values()].sort((a, b) => b.at - a.at || (a.item.id < b.item.id ? -1 : 1)).slice(0, 120);
   mine.last = Math.max(mine.last, theirs.last); mine.made = Math.min(mine.made || theirs.made, theirs.made || mine.made);
+  mine.grown = Math.max(mine.grown || 0, theirs.grown || 0);
   if (!mine.mean && theirs.mean) mine.mean = theirs.mean;
   if (mine.asked || theirs.asked) mine.asked = Math.max(mine.asked || 0, theirs.asked || 0);
 }

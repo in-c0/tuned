@@ -193,6 +193,22 @@ describe("a sentence is an intention", () => {
   it("reads grades and durations, and nothing it was not told", () => { expect([...graded("0 a cat A7\n1 x X3\n2 near N 4\n9 far A9", 3)].map(([n, v]) => [n, unpack(v)])).toEqual([[0, { fit: 2, worth: 7 }], [1, { fit: 0 }], [2, { fit: 1, worth: 4 }]]); expect(seconds("PT1H2M3S")).toBe(3723); expect(seconds("P0D")).toBe(0); });
 });
 
+describe("a feed grows along what its owner keeps", () => {
+  const post = async (body: unknown, AI: unknown) => { const ctx = createExecutionContext(), r = await worker.fetch(new Request("https://justtuned.com/api/discover/next", { method: "POST", headers: { "content-type": "application/json", origin: "https://justtuned.com" }, body: JSON.stringify(body) }), { ...env, AI } as any, ctx); await waitOnExecutionContext(ctx); return { status: r.status, body: (await r.json()) as any }; };
+  it("asks with the kept titles only, and returns directions that are sentences", async () => {
+    let asked = ""; const AI = { run: async (_: string, o: any) => { asked = o.messages[1].content; return { response: '[{"label":"Neural coding","wish":"Research talks on how neurons encode information, advanced."},{"label":"Short","wish":"too short"},{"label":"<i>Spin glasses</i>","wish":"Statistical mechanics of neural networks for physicists"}]' }; } };
+    const r = await post({ q: "neuroscience", kept: ["Rate vs temporal coding", "Population dynamics"], has: ["Memory"], secret: "x" }, AI);
+    expect(r.body.next.map((n: any) => n.label)).toEqual(["Neural coding", "iSpin glasses/i"]); expect(asked).toContain("Rate vs temporal coding"); expect(asked).toContain("Memory"); expect(asked).not.toContain("secret");
+    expect((await post({ q: "neuroscience", kept: ["one"] }, AI)).status).toBe(400); expect((await post({ q: "neuroscience", kept: ["a b", "c d"] }, { run: async () => { throw new Error("gone"); } })).status).toBe(503);
+  });
+  it("keeps a direction in its own feed, says so, and lets it travel with the algorithm but not what led to it", () => {
+    const f = cleanFeed({ id: "feeda1", name: "Neuroscience", query: "neuroscience", paths: [{ q: "how neurons encode information, advanced", label: "Neural coding", channels: [{ id: "UC" + "a".repeat(22), name: "Lab" }, { id: "bad" }] }, { q: "", label: "x" }], grown: 3 })!;
+    expect(f.paths).toHaveLength(1); expect(f.paths[0].channels).toHaveLength(1);
+    expect(rank(f, [item("a", "Rate codes", { fit: 2, path: "Neural coding" })], NOW)[0].why.join()).toContain("about Neural coding, which you added");
+    expect((portable(f) as any).paths).toEqual([{ q: "how neurons encode information, advanced", label: "Neural coding" }]); expect(JSON.stringify(portable(f))).not.toContain("grown");
+  });
+});
+
 describe("the page itself", () => {
   // A merge once kept "Bring them here" on the first screen and dropped what it does.
   it("has an answer for every button it draws outside dialogs", () => {

@@ -131,7 +131,9 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
   const parts = [
     // Read on its own against the interest (src/fit.ts). A neighbour is for people who like surprises.
     [item.fit === 1 ? -0.5 - 3 * (1 - d.odd / 100) : 0, ""],
-    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && (meant || hit <= 0.6) ? (meant ? "it fits what you asked for" : `it is about ${feed.name}`) : ""],
+    [item.fit === 2 ? 0.5 : 0, item.fit === 2 && !item.path && (meant || hit <= 0.6) ? (meant ? "it fits what you asked for" : `it is about ${feed.name}`) : ""],
+    // A direction its owner let this feed take.
+    [item.path ? 0.4 : 0, item.path ? `it is about ${item.path}, which you added` : ""],
     // For a sentence every item also has how much somebody who wrote it would get from it.
     [Number.isFinite(item.worth) ? (item.worth - 5) * 0.4 : 0, ""],
     // Search results mention the words by definition, so for them it says little.
@@ -202,6 +204,8 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
   }
   // Somebody who follows a person sees at once that it worked; the rest of their picks are spread, so one person never fills a feed.
   if (!after.length) { const i = out.findIndex((x) => x.item.via && !x.item.sent); if (i > 1) out.splice(1, 0, ...out.splice(i, 1)); }
+  // The same for each direction the feed was allowed to take: one of it is near the top.
+  if (!after.length) (feed.paths || []).forEach((p, n) => { const i = out.findIndex((x) => x.item.path === p.label); if (i > 3 + n) out.splice(1 + n * 2, 0, ...out.splice(i, 1)); });
   // The tile said something is new. One such thing is therefore in sight, whatever else the dials prefer.
   if (since && !after.length) { const i = out.findIndex((x) => Date.parse(x.item.picked || x.item.at || 0) > since); if (i > 2) out.splice(2, 0, ...out.splice(i, 1)); }
   return out;
@@ -209,6 +213,6 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
 
 /** What travels when an algorithm is shared: the choices, never what was learned from anybody's taps. */
 export function portable(feed) {
-  const { name, color, query, more, less, dials, src, channels } = feed;
-  return { v: 1, name, color, query, more, less, dials, src, channels };
+  const { name, color, query, more, less, dials, src, channels } = feed, paths = (feed.paths || []).map(({ q, label }) => ({ q, label }));
+  return { v: 1, name, color, query, more, less, dials, src, channels, ...(paths.length ? { paths } : {}) };
 }
