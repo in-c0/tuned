@@ -11,8 +11,8 @@ npx wrangler dev --local --port 8787 &
 SCALE=1 node qa/youtube-channels.mjs shots
 ```
 
-Screenshots: `3-channels.png`, then `11-find.png`. Both are our own page with the real extension and made-up channels. The test's YouTube pages are a
-stand-in and must not be used as screenshots. A picture on YouTube itself has to come from the real trial, with names the owner agrees to show.
+Screenshot (one is required): `3-channels.png`, our own page with the real extension and made-up channels. The rest of that folder is test data: its YouTube
+pages are a stand-in and must not be used. A picture on YouTube itself has to come from the real trial, with names the owner agrees to show.
 
 ## Store listing
 
