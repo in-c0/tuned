@@ -307,7 +307,7 @@ jobs:
               echo "::error::/api/pulse/landing_render returned unexpected HTTP $code"
               exit 1 ;;
           esac
-          code=$(scripts/prod-http.sh get "${BASE}/" /tmp/landing.html 'text/html')
+          code=$(scripts/prod-http.sh get "${BASE}/explore" /tmp/landing.html 'text/html')
           [ "$code" = "200" ] || { echo "::error::/ returned HTTP $code"; exit 1; }
           grep -q 'pulse("landing_render")' /tmp/landing.html || {
             echo "::error::the landing page no longer fires landing_render — the route is live and nothing will ever call it. EXP-011's numerator is unwritable. Roll back."
@@ -451,7 +451,7 @@ jobs:
           BASE: ${{ steps.vantage.outputs.base }}
         run: |
           set -euo pipefail
-          code=$(scripts/prod-http.sh get "${BASE}/" /tmp/landing.html 'text/html')
+          code=$(scripts/prod-http.sh get "${BASE}/explore" /tmp/landing.html 'text/html')
           [ "$code" = "200" ] || { echo "::error::/ returned HTTP $code"; exit 1; }
 
           cards=$(grep -o 'is paying attention to</div>' /tmp/landing.html | wc -l)
@@ -622,7 +622,7 @@ jobs:
           BASE: ${{ steps.vantage.outputs.base }}
         run: |
           set -euo pipefail
-          code=$(scripts/prod-http.sh get "${BASE}/" /tmp/claims-landing.html 'text/html')
+          code=$(scripts/prod-http.sh get "${BASE}/explore" /tmp/claims-landing.html 'text/html')
           [ "$code" = "200" ] || { echo "::error::/ returned HTTP $code"; exit 1; }
 
           # `|| true` on each of these three: with `set -o pipefail` a grep that matches nothing
@@ -720,7 +720,7 @@ jobs:
           BASE: ${{ steps.vantage.outputs.base }}
         run: |
           set -euo pipefail
-          code=$(scripts/prod-http.sh get "${BASE}/" /tmp/wf-landing.html 'text/html')
+          code=$(scripts/prod-http.sh get "${BASE}/explore" /tmp/wf-landing.html 'text/html')
           [ "$code" = "200" ] || { echo "::error::/ returned HTTP $code"; exit 1; }
 
           handles=$(grep -o 'class="card-link" href="/[A-Za-z0-9_.-]*"' /tmp/wf-landing.html \

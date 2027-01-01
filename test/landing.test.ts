@@ -55,7 +55,7 @@ async function item(creatorId: number, createdAt: string, visibility = "public")
 
 async function landing(): Promise<string> {
   const ctx = createExecutionContext();
-  const res = await worker.fetch(new Request("https://tuned.test/"), env as never, ctx);
+  const res = await worker.fetch(new Request("https://tuned.test/explore"), env as never, ctx);
   await waitOnExecutionContext(ctx);
   expect(res.status).toBe(200);
   return await res.text();

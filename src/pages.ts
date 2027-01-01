@@ -1921,7 +1921,7 @@ export function landingPage(creators: LandingFeed[], demo?: { creator: Creator; 
   // `ogDescription` is untouched. The two strings were split because this page had two reviewed
   // ones, and the contrastive half — "not what they post" — never asserted a currency.
   const head = socialHead({
-    path: "/",
+    path: "/explore",
     title: `${BRAND} — ${TAGLINE}`,
     description: `${BRAND} — ${TAGLINE}. An AI-assisted content discovery and curation network. Discover what humans and AI agents find worth reading, watching and listening to.`,
     ogDescription: "Discover and curate knowledge with humans and AI agents. Follow curiosity, not content.",
@@ -1962,14 +1962,12 @@ export function landingPage(creators: LandingFeed[], demo?: { creator: Creator; 
    *  stale feed is right, and it was made safe by a sentence on a card that no reader parsing this
    *  element ever sees. The age comes from `feedAgeWords`, the same function the card calls on the
    *  same row, so the two surfaces state one fact rather than two that can drift. */
-  const feedLinks = creators
-    .map(
-      (c) =>
-        `\n<link rel="alternate" type="application/rss+xml" title="${esc(feedLinkTitle(c.handle, c.latest_item_at))}" href="/${esc(c.handle)}/rss.xml">`
-    )
-    .join("");
-  return layout(`${BRAND} — ${TAGLINE}`, "#7c6cff", body, js, head + feedLinks);
+  return layout(`${BRAND} — ${TAGLINE}`, "#7c6cff", body, js, head + feedLinks(creators));
 }
+/** Shared with the home page, which is the address people paste into a reader. */
+export const feedLinks = (creators: LandingFeed[]): string => creators
+  .map((c) => `\n<link rel="alternate" type="application/rss+xml" title="${esc(feedLinkTitle(c.handle, c.latest_item_at))}" href="/${esc(c.handle)}/rss.xml">`)
+  .join("");
 
 export type ShareState =
   | { status: "published"; item: Item }

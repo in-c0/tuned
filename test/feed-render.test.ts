@@ -156,7 +156,7 @@ describe("the page actually emits it — the half a server test cannot see", () 
   });
 
   it("never reaches the landing page, whose views are EXP-011's denominator", async () => {
-    const html = await get("/");
+    const html = await get("/explore");
 
     expect(html, "feed_render reached the landing page").not.toContain("feed_render");
     // The stop condition stated positively as well: `/` is unchanged in what it reports.

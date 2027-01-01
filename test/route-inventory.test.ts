@@ -43,6 +43,7 @@ type Entry = { writes: string } | { uncounted: string };
 const INVENTORY: Record<string, Entry> = {
   // ---- public surfaces, counted ----
   "GET /": { writes: "landing_view[_bot]" },
+  "GET /explore": { writes: "explore_view[_bot]" },
   "GET /feeds": { writes: "feeds_view[_bot]" },
   "GET /api/discover/": { writes: "discover[_bot]; one aggregate per request, never the search phrase" },
   "PUT /api/keep/:id": { writes: "feeds_kept when a copy is first made" },

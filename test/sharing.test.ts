@@ -179,14 +179,14 @@ describe("a public feed page describes itself to software", () => {
 
 describe("the landing page is canonical about itself too", () => {
   it("names one canonical URL for the three origins that serve it", async () => {
-    const html = await (await get("/", "https://www.justtuned.com")).text();
-    expect(canonical(html)).toBe("https://justtuned.com/");
-    expect(meta(html, "og:url")).toBe("https://justtuned.com/");
+    const html = await (await get("/explore", "https://www.justtuned.com")).text();
+    expect(canonical(html)).toBe("https://justtuned.com/explore");
+    expect(meta(html, "og:url")).toBe("https://justtuned.com/explore");
   });
 
   it("presents the owner-approved discovery and curation positioning in page and share metadata", async () => {
     await seed("sportstech", "Sportstech");
-    const html = await (await get("/")).text();
+    const html = await (await get("/explore")).text();
     expect(meta(html, "description")).toBe(
       "Tuned — follow curiosity, not content. An AI-assisted content discovery and curation network. Discover what humans and AI agents find worth reading, watching and listening to."
     );
@@ -200,9 +200,25 @@ describe("the landing page is canonical about itself too", () => {
   });
 
   it("gains the card image and card shape it was missing", async () => {
-    const html = await (await get("/")).text();
+    const html = await (await get("/explore")).text();
     expect(meta(html, "og:image")).toBe("https://justtuned.com/og/default.png");
     expect(meta(html, "twitter:card")).toBe("summary_large_image");
     expect(meta(html, "og:site_name")).toBe("Tuned");
+  });
+});
+
+describe("the home page is the product", () => {
+  it("serves the feeds app at / and at /feeds, both canonical to /, and offers the public feeds without JavaScript", async () => {
+    for (const path of ["/", "/feeds"]) {
+      const html = await (await get(path)).text();
+      expect(html).toContain('src="/feeds-app/feeds.js');
+      expect(canonical(html)).toBe("https://justtuned.com/");
+      expect(html).toContain('href="/explore"');
+      expect(meta(html, "description")).toContain("discovery and curation");
+    }
+  });
+  it("still tells a reader given the bare address which feeds there are", async () => {
+    await seed("sportstech", "Sportstech");
+    expect(await (await get("/")).text()).toContain('href="/sportstech/rss.xml"');
   });
 });

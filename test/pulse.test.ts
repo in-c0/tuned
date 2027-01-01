@@ -362,7 +362,7 @@ describe("the landing page actually fires the pulses", () => {
   // mode where the endpoint is perfect and no visitor ever reaches it.
   it("ships the one-shot pulse wiring to the browser", async () => {
     const ctx = createExecutionContext();
-    const res = await worker.fetch(new Request(`${ORIGIN}/`, { headers: { "user-agent": HUMAN_UA } }), env as never, ctx);
+    const res = await worker.fetch(new Request(`${ORIGIN}/explore`, { headers: { "user-agent": HUMAN_UA } }), env as never, ctx);
     await waitOnExecutionContext(ctx);
     const html = await res.text();
 
@@ -459,7 +459,7 @@ describe("the browser check that validates these counters is not allowed to go s
     const neverHere = quoted(pulseSpecSource, /const NEVER_HERE = \[([\s\S]*?)\]/, "NEVER_HERE");
 
     const ctx = createExecutionContext();
-    const res = await worker.fetch(new Request(`${ORIGIN}/`, { headers: { "user-agent": HUMAN_UA } }), env as never, ctx);
+    const res = await worker.fetch(new Request(`${ORIGIN}/explore`, { headers: { "user-agent": HUMAN_UA } }), env as never, ctx);
     await waitOnExecutionContext(ctx);
     const html = await res.text();
 

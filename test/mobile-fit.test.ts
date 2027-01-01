@@ -66,7 +66,7 @@ describe("the rules that keep a page inside a phone are served", () => {
   // shipped a stylesheet that only one page got. A rule that exists and does not reach the
   // document is the same defect as a rule that does not exist.
   for (const [name, path] of [
-    ["the landing page", "/"],
+    ["the landing page", "/explore"],
     ["a feed page", "/fits"],
   ] as const) {
     it(`${name} can wrap a meta row instead of widening the document`, async () => {
@@ -147,7 +147,7 @@ describe("the rules that keep a page inside a phone are served", () => {
   });
 
   it("the shared stylesheet carries them, not a per-page block", async () => {
-    const landing = await get("/");
+    const landing = await get("/explore");
     const feed = await get("/fits");
     for (const rule of [
       ".card .meta { flex-wrap: wrap;",
