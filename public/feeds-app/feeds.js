@@ -117,7 +117,7 @@ function wall() {
   document.title = "Tuned — Your interests. Your algorithms.";
   if (!state.feeds.length) return welcome();
   const used = state.feeds.some((f) => f.log.length), many = state.feeds.length > 8;
-  app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : "Keep my feeds"}</button><button class="quiet" data-tube>YouTube<span class="wide">&nbsp;channels</span></button><button class="quiet" data-people>Follow people</button></nav></header>
+  app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : `Keep<span class="wide">&nbsp;my feeds</span>`}</button><button class="quiet" data-tube>YouTube<span class="wide">&nbsp;channels</span></button><button class="quiet" data-people>Follow<span class="wide">&nbsp;people</span></button></nav></header>
   <h1 tabindex="-1">What are you curious about today?</h1>
   ${used && !store.isKept() ? keepNote() : ""}
   ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
