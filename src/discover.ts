@@ -236,7 +236,7 @@ discover.get("/channels", async (c) => {
 discover.get("/intent", async (c) => {
   const q = cleanQuery(c.req.query("q")), i = await intentOf(q, c.env, false);
   // Only for a sentence somebody already asked for, so that comparing cannot be used to spend searches on anything.
-  if (i && c.req.query("compare")) return c.json({ intent: shown(i), plain: await plainSearch(q, c.env) });
+  if (i && c.req.query("compare")) return c.json({ intent: shown(i), plain: await plainSearch(c.req.query("compare") === "short" ? `${i.subject}${i.level === "deep" ? " advanced" : i.level === "new" ? " for beginners" : ""}` : q, c.env) });
   return c.json({ intent: i && shown(i) }, 200, { "cache-control": "public, max-age=3600" });
 });
 

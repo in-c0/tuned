@@ -6,13 +6,13 @@
 // as sources the makers who had more than one that fits. YouTube's terms let API data be kept for 30 days.
 import type { AiRunner } from "./context";
 import type { Found } from "./discover";
-import { isSentence, type Intent } from "./intent";
+import type { Intent } from "./intent";
 import { withFit } from "./fit";
 import { underDailyLimit, type Channel } from "./interest-channels";
 
 type Env = { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string };
 /** A search costs 100 of the 10,000 units a day; reading 50 videos costs one. */
-export const MAX_SEARCHES_PER_DAY = 80;
+export const MAX_SEARCHES_PER_DAY = 90;
 const KEEP = 220, DAYS = 14;
 type Pool = { items: Found[]; channels: Channel[] };
 
@@ -58,9 +58,9 @@ export function makers(items: Made[]): Channel[] {
   return [...m.values()].filter((c) => c.n > 1 || c.best >= 8).sort((a, b) => b.sum - a.sum).slice(0, 9).map(({ id, name }) => ({ id, name }));
 }
 
-/** What YouTube's own search gives for the very same sentence, best first. Only for comparing ourselves with it (loops/direction). */
+/** What YouTube's own search gives for the very same sentence, or for the few words a person would type instead, best first. Only for comparing ourselves with it (loops/direction). */
 export async function plainSearch(q: string, env: Env): Promise<Found[] | null> {
-  if (!env.YOUTUBE_API_KEY || !isSentence(q)) return null;
+  if (!env.YOUTUBE_API_KEY) return null;
   try {
     await ensure(env.DB);
     const k = `plain|${q.toLowerCase()}`, row = await env.DB.prepare("SELECT pool FROM interest_pool WHERE phrase = ?").bind(k).first<{ pool: string }>();
