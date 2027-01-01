@@ -12,8 +12,11 @@ import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
 import { letters, question, withFit } from "../src/fit";
 import { nameOf } from "../src/people";
+import { graded, unpack } from "../src/fit";
+import { isSentence, parseIntent } from "../src/intent";
+import { seconds } from "../src/pool";
 // @ts-expect-error plain browser module, no types
-import { DIALS, blank, learn, unlearn, forget, knew, isBasic, rank, score, portable, words } from "../public/feeds-app/rank.js";
+import { DIALS, blank, learn, unlearn, forget, knew, isBasic, meaning, about, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
 import { STARTERS } from "../public/feeds-app/starters.js";
 // @ts-expect-error plain browser module, no types
@@ -157,6 +160,37 @@ describe("what somebody else chose", () => {
   it("is not called new because it was chosen today", () => {
     const why = rank(feed(), [via("d", "Old thing", { fit: 2 })], NOW)[0].why.join(); expect(why).toContain("chosen by Mina"); expect(why).not.toMatch(/just came out|recent/);
   });
+});
+
+describe("a sentence is an intention", () => {
+  const WISH = "Advanced knot theory, not popular science", C = (c: string) => "UC" + c.repeat(22), INTENT = { name: "Advanced Knot Theory", subject: "knot theory", level: "deep", keep: "", without: "popular science", searches: ["knot invariants lecture", "knot theory graduate course"] };
+  const video = (id: string, title: string, ch: string, len = "PT50M") => ({ id: id.padEnd(11, "x"), snippet: { title, channelId: C(ch), channelTitle: `Maker ${ch}`, description: "A course", publishedAt: "2015-01-01T00:00:00Z", liveBroadcastContent: "none" }, contentDetails: { duration: len }, statistics: { viewCount: "9" } });
+  const world = [video("a1", "Knot invariants L1", "a"), video("a2", "Knot invariants L2", "a"), video("b1", "Mind-blowing knots!", "b"), video("s1", "Knot short", "c", "PT40S")];
+  const asked: string[] = [];
+  const youtube = () => vi.stubGlobal("fetch", async (u: string) => { const url = new URL(String(u)); asked.push(url.pathname.split("/").pop() + ":" + (url.searchParams.get("q") ?? ""));
+    if (url.pathname.endsWith("/search")) return Response.json({ items: world.map((v) => ({ id: { videoId: v.id } })) });
+    if (url.pathname.endsWith("/videos")) return Response.json({ items: world.filter((v) => url.searchParams.get("id")!.includes(v.id)) });
+    if (url.pathname.endsWith("/playlistItems")) return Response.json({ items: [] });
+    return new Response("<feed></feed>"); });
+  const AI = { run: async (_: string, o: any) => { const user = o.messages[1].content as string; return { response: user.startsWith("Somebody wrote") ? "Sure: " + JSON.stringify(INTENT) : [...user.matchAll(/^(\d+)\. (.*)$/gm)].map(([, n, t]) => `${n} thing ${/blowing/.test(t) ? "X" : "A9"}`).join("\n") }; } };
+  const get = async (path: string, e: object) => { const ctx = createExecutionContext(), r = await worker.fetch(new Request(`https://justtuned.com${path}`), { ...env, ...e } as any, ctx); await waitOnExecutionContext(ctx); return (await r.json()) as any; };
+  it("is read once, searched in the field's words, and judged as a whole", async () => {
+    youtube(); asked.length = 0; const e = { AI, YOUTUBE_API_KEY: "k" }, q = encodeURIComponent(WISH);
+    const first = await get(`/api/discover/channels?q=${q}`, e); expect(first.intent).toEqual({ name: INTENT.name, subject: INTENT.subject, level: "deep", keep: "", without: "popular science" });
+    expect(first.channels).toEqual([{ id: C("a"), name: "Maker a" }]); expect(asked.filter((a) => a.startsWith("search"))).toEqual(INTENT.searches.map((s) => `search:${s}`));
+    asked.length = 0; await get(`/api/discover/channels?q=${q}`, e); expect(asked).toEqual([]);
+    const { items } = await get(`/api/discover?q=${q}&yt=&src=youtube`, e); expect(items.map((i: any) => i.title)).toEqual(["Knot invariants L1", "Knot invariants L2"]); expect(items[0]).toMatchObject({ fit: 2, worth: 9, seconds: 3000 }); expect(items[0].channel).toBeUndefined();
+  });
+  it("still answers when nothing can read it or search for it, and leaves a word or two alone", async () => {
+    vi.stubGlobal("fetch", async () => new Response("no", { status: 404 })); const r = await get(`/api/discover/channels?q=${encodeURIComponent("a sentence nobody can read today")}`, { AI: { run: async () => { throw new Error("gone"); } } }); expect(r.by).toBe("busy"); expect(r.intent).toBeUndefined();
+    expect(isSentence("pottery")).toBe(false); expect(isSentence("quantum physics")).toBe(false); expect(isSentence(WISH)).toBe(true); expect(parseIntent("no json")).toBeNull(); expect(parseIntent('{"name":"x","subject":"<b>y</b>","searches":["abc"],"level":"evil"}')).toMatchObject({ subject: "by/b", level: "any" });
+  });
+  it("uses the subject for the words, the worth for the order, and forgets the reading when the sentence changes", () => {
+    const f = cleanFeed({ id: "feeda1", name: "Knots", query: WISH, mean: { q: WISH, subject: "knot theory", level: "deep", without: "popular science" } })!;
+    expect(about(f)).toBe("knot theory"); const r = rank(f, [item("a", "Knots A", { fit: 2, worth: 3 }), item("b", "Braids B", { fit: 2, worth: 9 })], NOW); expect(r[0].item.id).toBe("b"); expect(r[0].why.join()).toContain("it fits what you asked for");
+    f.query = "sourdough"; expect(meaning(f)).toBeNull(); expect(about(f)).toBe("sourdough"); expect(JSON.stringify(portable(f))).not.toContain("mean");
+  });
+  it("reads grades and durations, and nothing it was not told", () => { expect([...graded("0 a cat A7\n1 x X3\n2 near N 4\n9 far A9", 3)].map(([n, v]) => [n, unpack(v)])).toEqual([[0, { fit: 2, worth: 7 }], [1, { fit: 0 }], [2, { fit: 1, worth: 4 }]]); expect(seconds("PT1H2M3S")).toBe(3723); expect(seconds("P0D")).toBe(0); });
 });
 
 describe("the page itself", () => {

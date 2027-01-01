@@ -58,6 +58,7 @@ const INVENTORY: Record<string, Entry> = {
   "POST /api/public/:id/state": { uncounted: "the owner putting a page back or out of sight with the admin key; the report itself was counted" },
   "GET /api/people/list": { uncounted: "a short list a page shows in a dialog; what somebody does with it is counted as feeds_followed" },
   "GET /api/people/": { writes: "fit_failed / fit_limited / fit_capped when a verdict could not be made; following itself is counted once by the page as feeds_followed" },
+  "GET /api/discover/intent": { uncounted: "how a sentence already read was read, looked up for a copied feed; reading one is counted at /channels" },
   "GET /api/discover/channels": { writes: "discover_interest[_bot]; the phrase and the channels found are kept as a cache row, without anything about who asked" },
   "GET /api/discover/channel": { writes: "discover_channel[_bot]" },
   "POST /waitlist": {

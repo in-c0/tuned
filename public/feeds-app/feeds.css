@@ -91,7 +91,7 @@ input[type=range]::-moz-range-track{height:12px;border-radius:6px;background:lin
 input[type=range]::-webkit-slider-thumb{appearance:none;width:30px;height:30px;border-radius:50%;background:var(--ink);margin-top:-9px}
 input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radius:50%;background:var(--ink)}
 .sec{border-top:1px solid var(--rule);margin-top:20px;padding-top:16px}.sec h4{font-size:18px;font-weight:700;letter-spacing:-.02em;margin-bottom:8px}
-.field{display:block;margin:10px 0;font-weight:600;font-size:15px}.field input{display:block;width:100%;margin-top:4px;padding:12px 14px;border-radius:14px;border:1.5px solid var(--rule);background:var(--card);font-weight:400;font-size:16px}
+.field{display:block;margin:10px 0;font-weight:600;font-size:15px}.field textarea{resize:vertical;font-family:inherit;line-height:1.4}.field input,.field textarea{display:block;width:100%;margin-top:4px;padding:12px 14px;border-radius:14px;border:1.5px solid var(--rule);background:var(--card);font-weight:400;font-size:16px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}.chip{min-height:38px;padding:0 12px;border-radius:19px;border:1.5px solid var(--rule);background:var(--card);font-size:15px;display:inline-flex;align-items:center;gap:8px}
 .chip:hover{border-color:var(--ink)}.chip[aria-pressed=true]{background:var(--c);border-color:var(--c);color:var(--on)}.chip.minus{text-decoration:line-through;color:var(--soft)}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row input{flex:1;min-width:0;padding:12px 14px;border-radius:14px;border:1.5px solid var(--rule);background:var(--card);font-size:16px}
@@ -116,3 +116,5 @@ a.big{display:inline-flex;align-items:center;text-decoration:none}.steps{margin:
 .targets small{display:block;font-size:13px;font-weight:500;letter-spacing:0;margin-top:5px}.targets button:disabled{opacity:.5;cursor:default}
 .alone{--c:var(--ink);--on:var(--paper)}.alone p{max-width:52ch;opacity:.8}.solo{display:grid;gap:22px;padding:22px 0}.solo .by{margin-top:6px}@media(min-width:900px){.solo{grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr)}}
 .who{display:grid}.who>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--rule)}.who>div:first-child{border-top:0}.who b{display:block;font-size:18px;letter-spacing:-.02em}.who small{color:var(--soft);font-size:14px}
+.note.eg{margin-top:-4px}.field.what{margin:16px 0 6px}
+.inl{background:none;border:0;padding:6px 2px;color:var(--ink);font:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px;cursor:pointer}

@@ -16,9 +16,11 @@ import { Hono } from "hono";
 import type { Context } from "hono";
 import { count, isBot } from "./metrics";
 import { traitsOf } from "./catalog";
-import { channelsFor, connection, rememberedTraits } from "./interest-channels";
+import { channelsFor, connection, rememberedTraits, shown } from "./interest-channels";
 import type { AiRunner } from "./context";
 import { withFit } from "./fit";
+import { intentOf, isSentence } from "./intent";
+import { plainSearch, pooled } from "./pool";
 
 export type Found = {
   id: string;
@@ -39,6 +41,8 @@ export type Found = {
   top?: 1;
   /** About the interest (2), next door (1), something else (0), or the words do not say (3). Absent: not read. See fit.ts. */
   fit?: 0 | 1 | 2 | 3;
+  /** For a sentence only: how much somebody who wrote it would get from this, 0 to 9. */
+  worth?: number;
   /** Who chose it, when it came from a public feed its owner follows. See people.ts. */
   via?: string;
   /** When they chose it. Not the age of the thing itself, which is then unknown. */
@@ -70,7 +74,7 @@ const iso = (s: unknown) => {
 const https = (s: unknown) => (typeof s === "string" && s.startsWith("https://") ? s : "");
 
 export function cleanQuery(raw: string | undefined): string {
-  return (raw ?? "").replace(/[^\p{L}\p{N} '+.#-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return (raw ?? "").replace(/[^\p{L}\p{N} ',+.#-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 200).trim();
 }
 export function cleanChannels(raw: string | undefined): string[] {
   return [...new Set((raw ?? "").split(",").filter((c) => /^UC[\w-]{22}$/.test(c)))].slice(0, MAX_CHANNELS);
@@ -185,18 +189,19 @@ discover.get("/", async (c) => {
   const src = SOURCES.filter((s) => want.has(s));
   if (!q && !channels.length) return c.json({ error: "q or yt required" }, 400);
 
-  const cacheKey = new Request(`https://cache.justtuned.com/discover/5?${new URLSearchParams({ q: q.toLowerCase(), yt: [...channels].sort().join(","), src: src.join(",") })}`);
+  const cacheKey = new Request(`https://cache.justtuned.com/discover/6?${new URLSearchParams({ q: q.toLowerCase(), yt: [...channels].sort().join(","), src: src.join(",") })}`);
   const cache = (caches as unknown as { default: Cache }).default;
   type Gathered = { items: Found[]; sources: { name: string; ok: boolean; n: number }[] };
   const hit = await cache.match(cacheKey);
   let got: Gathered;
   if (hit) got = await hit.json<Gathered>();
   else {
+    const about = (await intentOf(q, c.env, false))?.subject ?? q;
     const run: Record<Source, () => Promise<Found[]>> = {
-      youtube: () => youtube(channels, c.env.DB),
+      youtube: async () => { const [now, best] = await Promise.all([youtube(channels, c.env.DB), isSentence(q) ? pooled(q, c.env.DB) : null]); return [...now, ...(best?.items ?? [])]; },
       shorts: () => shorts(channels),
-      code: () => (q ? code(q) : Promise.resolve([])),
-      discussions: () => (q ? discussions(q) : Promise.resolve([])),
+      code: () => (q ? code(about) : Promise.resolve([])),
+      discussions: () => (q ? discussions(about) : Promise.resolve([])),
     };
     const done = await Promise.allSettled(src.map((s) => run[s]()));
     const seen = new Set<string>();
@@ -221,10 +226,18 @@ discover.get("/channels", async (c) => {
   track(c, count(c.env.DB, `discover_interest${bot(c)}`));
   const q = cleanQuery(c.req.query("q"));
   if (q.length < 2) return c.json({ error: "q required" }, 400);
-  const found = await channelsFor(q, c.env, connection(c.req.header("cf-connecting-ip") ?? ""), (name) => track(c, count(c.env.DB, name)));
+  const found = await channelsFor(q, c.env, connection(c.req.header("cf-connecting-ip") ?? ""), (name) => track(c, count(c.env.DB, name)), (p) => track(c, p));
   const res = c.json(found);
   res.headers.set("cache-control", found.by === "list" || found.by === "model" ? "public, max-age=3600" : "no-store");
   return res;
+});
+
+/** How a sentence was read, for a feed that came with its channels (a copy, a shared link). Looked up only: reading one costs a lookup. */
+discover.get("/intent", async (c) => {
+  const q = cleanQuery(c.req.query("q")), i = await intentOf(q, c.env, false);
+  // Only for a sentence somebody already asked for, so that comparing cannot be used to spend searches on anything.
+  if (i && c.req.query("compare")) return c.json({ intent: shown(i), plain: await plainSearch(q, c.env) });
+  return c.json({ intent: i && shown(i) }, 200, { "cache-control": "public, max-age=3600" });
 });
 
 /** Resolve what a person pastes — @handle, channel URL, video URL — to a channel id and name. */
