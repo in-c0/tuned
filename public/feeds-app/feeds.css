@@ -108,10 +108,11 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border:0;border-radiu
 .tools{display:flex;gap:8px}.headrow{flex-wrap:wrap}
 .picks{display:grid;gap:4px;max-height:44dvh;overflow:auto;margin:0 -6px 12px}.pickrow{display:grid;grid-template-columns:28px 96px 1fr;gap:12px;align-items:center;min-height:64px;padding:6px;border-radius:14px;cursor:pointer;font-weight:600;font-size:15px;line-height:1.2}.pickrow:hover{background:var(--card)}.pickrow img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:var(--rule)}.pickrow input{width:24px;height:24px;accent-color:var(--ink)}
 a.line{display:inline-flex;align-items:center;text-decoration:none}
-.top .wide{display:none}@media(min-width:560px){.top .wide{display:inline-flex}}
+@media(max-width:479px){.top nav{gap:0}.top .quiet{font-size:14px;padding:0 7px}.top .wide{display:none}}
 .chans{list-style:none;display:grid;gap:18px;margin:6px 0 16px}.chan{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:10px 12px;align-items:center}.chan>img,.chan>i{width:44px;height:44px;border-radius:50%;background:var(--rule);object-fit:cover}.chan b{display:block;font-size:18px;letter-spacing:-.02em;line-height:1.1;overflow-wrap:anywhere}.chan small{color:var(--soft);font-size:14px}.chan .chips{grid-column:2/-1}
 .chan select{min-height:38px;max-width:100%;padding:0 10px;border-radius:19px;border:1.5px solid var(--rule);background:var(--card);font-size:15px}
 a.big{display:inline-flex;align-items:center;text-decoration:none}.steps{margin:14px 0 14px 20px;display:grid;gap:4px}
 .zap .all{background:var(--ink);color:var(--paper)}
 .targets small{display:block;font-size:13px;font-weight:500;letter-spacing:0;margin-top:5px}.targets button:disabled{opacity:.5;cursor:default}
 .alone{--c:var(--ink);--on:var(--paper)}.alone p{max-width:52ch;opacity:.8}.solo{display:grid;gap:22px;padding:22px 0}.solo .by{margin-top:6px}@media(min-width:900px){.solo{grid-template-columns:minmax(0,1.7fr) minmax(280px,1fr)}}
+.who{display:grid}.who>div{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--rule)}.who>div:first-child{border-top:0}.who b{display:block;font-size:18px;letter-spacing:-.02em}.who small{color:var(--soft);font-size:14px}

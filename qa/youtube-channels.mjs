@@ -118,7 +118,7 @@ await step("a hundred interests: any of them in two presses", async () => {
   console.log(`     switched among 102 in ${Math.round(ms)} ms`); assert.ok(ms < 1000);
 });
 await step("Disconnect forgets the channels and keeps the feeds", async () => {
-  await t.goto("https://justtuned.com/feeds"); await t.getByRole("button", { name: "YouTube channels" }).click(); await t.getByRole("button", { name: "Disconnect" }).click();
+  await t.goto("https://justtuned.com/feeds"); await t.getByRole("button", { name: /^YouTube/ }).click(); await t.getByRole("button", { name: "Disconnect" }).click();
   await t.getByRole("button", { name: "Show my channels" }).waitFor(); assert.equal(await t.evaluate(() => JSON.parse(localStorage.getItem("tuned.feeds.v1")).feeds.length), 102);
   const n = yt.reads; await y.goto("https://www.youtube.com/"); await y.waitForTimeout(400); assert.equal(yt.reads, n, "it went on reading after Disconnect");
 });
