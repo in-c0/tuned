@@ -193,7 +193,7 @@ describe("the surfaces that must not have changed", () => {
     const id = await creator("sportstech", "Sports Tech");
     await item(id, { title: "Demo find" });
 
-    const html = await (await get("/")).text();
+    const html = await (await get("/explore")).text();
     expect(html).not.toContain("card-permalink");
     expect(html).not.toContain("card-wrap");
     expect(html).not.toContain("FEED_CSS");
@@ -205,7 +205,7 @@ describe("the surfaces that must not have changed", () => {
     const id = await creator("sportstech", "Sports Tech");
     const one = await item(id);
 
-    expect(await (await get("/")).text()).not.toContain(".card-permalink");
+    expect(await (await get("/explore")).text()).not.toContain(".card-permalink");
     expect(await (await get(`/sportstech/${one}`)).text()).not.toContain(".card-permalink");
     expect(await (await get("/sportstech")).text()).toContain(".card-permalink");
   });
@@ -458,7 +458,7 @@ describe("item_view_referred and item_view_search", () => {
     await item(id);
 
     await get("/sportstech", { referer: "https://www.google.com/" });
-    await get("/", { referer: "https://www.google.com/" });
+    await get("/explore", { referer: "https://www.google.com/" });
 
     expect(await counter("feed_view_referred")).toBe(0);
     expect(await counter("feed_view_search")).toBe(0);
@@ -467,7 +467,7 @@ describe("item_view_referred and item_view_search", () => {
     // The surfaces themselves still counted, so this is a statement about the axis and not about
     // whether the request arrived.
     expect(await counter("feed_view")).toBe(1);
-    expect(await counter("landing_view")).toBe(1);
+    expect(await counter("explore_view")).toBe(1);
   });
 });
 

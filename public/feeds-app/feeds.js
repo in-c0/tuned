@@ -5,6 +5,7 @@ import * as store from "./store.js";
 import { STARTERS } from "./starters.js";
 import { TOPICS } from "./topics.js";
 import { DIRECT } from "./direct.js";
+import { DEMOS } from "./demos.js";
 import * as tube from "./youtube.js";
 
 const { state, edit, uid } = store;
@@ -133,7 +134,7 @@ function load(f) {
 
 // ---------- wall ----------
 let filter = "", wallAt = 0;
-const top = `<header class="top"><a class="mark" href="/feeds">tuned.</a>`;
+const top = `<header class="top"><a class="mark" href="/">tuned.</a>`;
 const tile = (f) => `<button class="tile${/\S{12}/.test(f.name) ? " long" : ""}" data-open="${f.id}" style="${paint(f)};view-transition-name:f-${f.id}"><b>${esc(f.name)}</b><img class="peek" alt="" hidden><span class="n"></span></button>`;
 const newTile = `<button class="tile plain" data-new><b>New interest</b><span class="plus" aria-hidden="true">+</span></button>`;
 const inApp = () => (navigator.userAgent.match(/Instagram|TikTok|musical_ly|FBAN|FBAV|Snapchat|Threads/) || [""])[0].replace(/FBA[NV]/, "Facebook").replace("musical_ly", "TikTok");
@@ -173,28 +174,47 @@ function welcome() {
   document.title = "Tuned — Your interests. Your algorithms.";
   app.innerHTML = `<div class="wrap first">${top}<nav><button class="quiet" data-people>Follow others</button></nav></header>
   <h1 tabindex="-1">Your interests. Your algorithms.</h1>
-  <p class="sub">Every interest gets a feed of its own. It learns only when you say so, never from what you watched.</p>
+  <p class="sub">Say what you are curious about. It gets its own feed, and only you teach it.</p>
   <form class="type"><input name="n" maxlength="200" list="topics" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="In your own words" aria-label="What should this feed bring you?"><button class="big">Add</button></form>${suggestions}
-  <p class="note eg">Like “carburetors”, or “advanced quantum mechanics, not popular science”.</p>
+  <section class="demo" id="demo" aria-label="Feeds other sentences made"></section>
   <p class="note">Already switching between YouTube channels to keep them apart? <button data-tube>Bring them here</button></p>
+  <h2 class="or">Or begin with one of these</h2>
   <div class="wall" id="picks"></div>
-  <div class="dock"><button class="big" id="go" disabled></button></div></div>`;
+  <div class="dock" hidden><button class="big" id="go" disabled></button></div></div>`;
+  demo();
   const go = document.getElementById("go"), grid = document.getElementById("picks"), form = app.querySelector("form");
   const isOn = (n) => picks.some((p) => same(p.name, n));
   const show = () => {
     const typed = picks.filter((p) => !STARTERS.some((s) => same(s.name, p.name)));
     grid.innerHTML = [...typed.map((p) => [p, -1]), ...STARTERS.map((s, i) => [s, i])].map(([s, i]) => `<button class="tile pick" data-i="${i}" data-name="${esc(s.name)}" aria-pressed="${isOn(s.name)}" style="${paint(s)}"><b>${esc(s.name)}</b><span class="n">${isOn(s.name) ? "Added" : "Add"}</span></button>`).join("");
-    go.disabled = !picks.length; go.textContent = picks.length ? `Start ${picks.length} ${picks.length > 1 ? "feeds" : "feed"}` : "Pick or type one";
+    go.disabled = !picks.length; go.parentElement.hidden = !picks.length; go.textContent = picks.length ? `Start ${picks.length} ${picks.length > 1 ? "feeds" : "feed"}` : "Pick or type one";
   };
   const toggle = (n) => { picks = isOn(n) ? picks.filter((p) => !same(p.name, n)) : [make(n, picks), ...picks]; };
   grid.onclick = (e) => { const b = e.target.closest("[data-name]"); if (!b) return; e.stopPropagation(); toggle(b.dataset.name); show(); [...grid.children].find((x) => x.dataset.name === b.dataset.name)?.focus(); };
   const take = () => { const n = form.n.value.trim(); if (!n) return false; if (!isOn(n)) { toggle(n); typed(picks[0]); } form.reset(); show(); reached("typed"); return true; };
   form.onsubmit = (e) => { e.preventDefault(); take(); };
   // A word still in the box when Start is pressed was meant.
-  form.n.oninput = () => { if (form.n.value.trim()) { go.disabled = false; go.textContent = `Start with “${form.n.value.trim().slice(0, 24)}”`; } else show(); };
+  form.n.oninput = () => { if (form.n.value.trim()) { go.parentElement.hidden = false; go.disabled = false; go.textContent = `Start with “${form.n.value.trim().slice(0, 24)}”`; } else show(); };
   go.onclick = () => { take(); if (!picks.length) return; const mine = picks; picks = []; store.add(...mine); warnIfBlocked(); reached("started"); if (mine.length === 1) open(mine[0].id); else { morph(wall); scrollTo(0, 0); } };
   show();
 }
+
+// ---------- somebody's sentence, answered ----------
+let demoAt = 0; const demoFeeds = new Map();
+const demoFeed = (n) => { if (!demoFeeds.has(n)) { const d = DEMOS[n], f = make(d.q, []); Object.assign(f, { name: d.name, color: d.color, temp: true }); demoFeeds.set(n, f); } return demoFeeds.get(n); };
+/** Seeing one sentence become one world, and the next another, says what this is better than words do. */
+function demo() {
+  const box = document.getElementById("demo"); if (!box) return; const f = demoFeed(demoAt);
+  box.style.cssText = paint(f);
+  box.innerHTML = `<div class="tabs" role="group" aria-label="Examples">${DEMOS.map((d, n) => `<button data-demo="${n}" aria-pressed="${n === demoAt}">${esc(d.name)}</button>`).join("")}</div><p class="wish">“${esc(DEMOS[demoAt].q)}”</p><div class="strip" aria-busy="true">${'<div class="mini skel"></div>'.repeat(4)}</div><button class="big" data-demo-open>Open this feed</button>`;
+  const mine = demoAt, strip = box.querySelector(".strip"), on = () => strip.isConnected && mine === demoAt;
+  box.querySelector("[aria-pressed=true]").scrollIntoView({ block: "nearest", inline: "center" });
+  load(f).then(({ items }) => { if (!on()) return; const r = rank(f, items).filter((x) => x.item.kind === "video").slice(0, 8); if (!r.length) throw 0; strip.removeAttribute("aria-busy");
+    strip.innerHTML = r.map(({ item: i }) => `<button class="mini" data-demo-open data-id="${esc(i.id)}"><img src="${esc(i.thumb.replace("hqdefault", "mqdefault"))}" alt="" loading="lazy"><b>${esc(i.title)}</b><small>${esc([i.by, i.at && i.at.slice(0, 4)].filter(Boolean).join(" · "))}</small></button>`).join("");
+    if (demoAt + 1 < DEMOS.length) load(demoFeed(demoAt + 1)).catch(() => {});
+  }).catch(() => { if (on()) { strip.removeAttribute("aria-busy"); strip.innerHTML = `<p class="lead">This example did not load. Yours may.</p>`; } });
+}
+function openDemo(id) { const f = demoFeed(demoAt); kind = "all"; if (id) f.first = id; else delete f.first; history.pushState(0, "", "#look"); feedView(f); scrollTo(0, 0); }
 
 // ---------- one feed ----------
 let since = 0, current = null, kind = "all", token = 0, shown = PAGE, data = null, playing = null;
@@ -250,6 +270,7 @@ function draw(keep = 0) {
   const fixed = live.slice(0, keep), pin = playing && live.includes(playing) && !fixed.includes(playing) ? playing : null, at = pin ? live.indexOf(pin) : -1;
   const above = [...fixed, ...(pin ? [pin] : [])].map((a) => itemsNow.get(a.dataset.id)).filter(Boolean);
   const all = rank(f, data.items, Date.now(), above, since).filter((r) => !kinds() || kinds().includes(r.item.kind));
+  if (f.first) { const i = all.findIndex((r) => r.item.id === f.first); if (i > 0) all.unshift(...all.splice(i, 1)); }
   for (const r of all) itemsNow.set(r.item.id, r.item);
   const have = new Map(live.map((a) => [a.dataset.id, a])), want = [...fixed];
   for (const r of all.slice(0, Math.max(0, shown - above.length))) {
@@ -394,7 +415,7 @@ async function findPerson(raw) {
 /** Somewhere to look: who chose something lately, and a place for a link somebody sent. */
 async function peopleDialog() {
   const d = dialog("Follow others", `<p class="lead">What they choose goes into the feed you say, when it is about that interest. Your feed still learns only from you.</p><div class="who" data-who><p class="lead">Looking…</p></div>
-  <form class="row" style="margin-top:14px"><input name="u" placeholder="A link to somebody’s page" aria-label="A link to a Tuned page, or a name like @sportstech" autocapitalize="off"><button class="big">Follow</button></form><p class="err" role="alert"></p><p class="lead"><a href="/">See every public feed</a></p>`);
+  <form class="row" style="margin-top:14px"><input name="u" placeholder="A link to somebody’s page" aria-label="A link to a Tuned page, or a name like @sportstech" autocapitalize="off"><button class="big">Follow</button></form><p class="err" role="alert"></p><p class="lead"><a href="/explore">See every public feed</a></p>`);
   const er = d.querySelector(".err"), go = (p) => { d.close(); followDialog(p); };
   d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const u = e.target.u.value.trim(); if (!u) return; er.textContent = ""; try { go(await findPerson(u)); } catch (x) { er.textContent = x.message; } };
   let list = null; try { const r = await fetch("/api/people/list"); if (r.ok) list = (await r.json()).people; } catch { /* said below */ }
@@ -663,6 +684,8 @@ document.addEventListener("click", (e) => {
   if ("tube" in s) return tubeDialog();
   if ("switch" in s) return switchDialog();
   if ("native" in s) return tube.openAs(current.yt, s.native ? `/watch?v=${s.native}` : "/");
+  if ("demo" in s) { demoAt = +s.demo; demo(); document.querySelector(`[data-demo="${demoAt}"]`)?.focus({ preventScroll: true }); return; }
+  if ("demoOpen" in s) return openDemo(s.id);
   if ("people" in s) return peopleDialog();
   if ("grow" in s) return growDialog(current);
   if ("growNo" in s) { edit(current, () => { current.grown = keptHere(current).length; }, true); document.getElementById("ask").innerHTML = ""; return; }
@@ -701,7 +724,7 @@ function surprise() {
   const pool = TOPICS.filter((t) => !state.feeds.some((f) => same(f.name, t))); if (!pool.length) return toast("You already follow every one of ours. Type your own.");
   const f = make(pool[Math.floor(Math.random() * pool.length)]); f.temp = true; kind = "all"; history.pushState(0, "", "#surprise"); feedView(f); scrollTo(0, 0);
 }
-function keepTemp() { const f = current; delete f.temp; store.add(f); open(f.id); toast(`${f.name} is yours now`); }
+function keepTemp() { const f = current; delete f.temp; delete f.first; for (const [n, d] of demoFeeds) if (d === f) demoFeeds.delete(n); store.add(f); open(f.id); toast(`${f.name} is yours now`); }
 document.addEventListener("submit", async (e) => {
   if (!e.target.matches(".need")) return; e.preventDefault();
   const f = current, u = e.target.u.value.trim(), er = e.target.querySelector(".err"); if (!u) return; er.textContent = "Looking…";

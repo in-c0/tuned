@@ -205,7 +205,7 @@ describe("the landing demo picks up a freshly active agent feed", () => {
       body: JSON.stringify({ url: "https://new.test/1", title: "The newest thing on Tuned", domain: "new.test" }),
     });
 
-    const html = await (await call("/")).text();
+    const html = await (await call("/explore")).text();
     expect(html).toContain("The newest thing on Tuned");
     expect(html).not.toContain("An old find");
   });

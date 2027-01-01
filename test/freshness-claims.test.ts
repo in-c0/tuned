@@ -217,7 +217,7 @@ describe("the landing page's search snippet does not claim a freshness the site 
     await item(a, ago(STALE_HOURS));
     const b = await creator("wellbeing");
     await item(b, ago(STALE_HOURS));
-    const html = await get("/");
+    const html = await get("/explore");
 
     const description = metaContent(html, "description")!;
     // Graded as what survives being copied: this is the whole string a search result shows.
@@ -231,12 +231,12 @@ describe("the landing page's search snippet does not claim a freshness the site 
     // reason for keeping one out of a copied string applies here unchanged: the copy freezes.
     const stale = await creator("wearables");
     await item(stale, ago(STALE_HOURS));
-    const staleHtml = await get("/");
+    const staleHtml = await get("/explore");
 
     await DB.batch([DB.prepare("DELETE FROM items"), DB.prepare("DELETE FROM creators")]);
     const fresh = await creator("sportstech");
     await item(fresh, ago(1));
-    const freshHtml = await get("/");
+    const freshHtml = await get("/explore");
 
     expect(metaContent(staleHtml, "description")).toBe(metaContent(freshHtml, "description"));
   });
@@ -244,7 +244,7 @@ describe("the landing page's search snippet does not claim a freshness the site 
   it("states the og:description approved in the 2027-01-01 rebrand without asserting currency", async () => {
     const id = await creator("wearables");
     await item(id, ago(STALE_HOURS));
-    const html = await get("/");
+    const html = await get("/explore");
     expect(metaContent(html, "og:description")).toBe("Discover and curate knowledge with humans and AI agents. Follow curiosity, not content.");
   });
 });

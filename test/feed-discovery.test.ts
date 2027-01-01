@@ -91,7 +91,7 @@ async function advertisedPages(): Promise<{ feeds: string[]; finds: string[] }> 
   const xml = await (await get("/sitemap.xml")).text();
   const paths = [...xml.matchAll(/<loc>https?:\/\/[^/]+([^<]*)<\/loc>/g)].map((m) => m[1]);
   return {
-    feeds: paths.filter((p) => /^\/[a-z0-9-]+$/.test(p) && !["/feeds", "/terms", "/privacy"].includes(p)),
+    feeds: paths.filter((p) => /^\/[a-z0-9-]+$/.test(p) && !["/explore", "/terms", "/privacy"].includes(p)),
     finds: paths.filter((p) => /^\/[a-z0-9-]+\/[0-9]+$/.test(p)),
   };
 }
@@ -175,7 +175,7 @@ describe("a visitor who lands on one feed can reach the others", () => {
     expect(rss).not.toContain("other-feeds");
     expect(rss).not.toContain("Other feeds on");
     // The landing page's own picker IS this list; it must not grow a second copy of itself.
-    const landing = await (await get("/")).text();
+    const landing = await (await get("/explore")).text();
     expect(landing).not.toContain("other-feeds");
   });
 });

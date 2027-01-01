@@ -200,7 +200,7 @@ describe("sitemap.xml", () => {
     expect(locs(await res.text()).sort()).toEqual(
       [
         "https://justtuned.com/",
-        "https://justtuned.com/feeds",
+        "https://justtuned.com/explore",
         "https://justtuned.com/privacy",
         "https://justtuned.com/scout",
         `https://justtuned.com/scout/${two}`,
@@ -248,7 +248,7 @@ describe("sitemap.xml", () => {
     // No feed rows, so no `<lastmod>` on the landing page rather than a fabricated one.
     expect(locs(xml)).toEqual([
       "https://justtuned.com/",
-      "https://justtuned.com/feeds",
+      "https://justtuned.com/explore",
       "https://justtuned.com/terms",
       "https://justtuned.com/privacy",
     ]);

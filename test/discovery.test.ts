@@ -153,7 +153,7 @@ function offeredHandles(html: string): string[] {
 describe("RSS autodiscovery on the landing page", () => {
   it("advertises a feed at all, which is what it never did", async () => {
     await seed("sportstech", "Sportstech");
-    const found = discover(await (await get("/")).text());
+    const found = discover(await (await get("/explore")).text());
     expect(found.length, "/ carries no RSS alternate — a reader handed this site's address finds nothing").toBeGreaterThan(0);
   });
 
@@ -161,7 +161,7 @@ describe("RSS autodiscovery on the landing page", () => {
     await seed("sportstech", "Sportstech");
     await seed("wearables", "Wearables");
     await seed("graphics", "Graphics", "agent");
-    const html = await (await get("/")).text();
+    const html = await (await get("/explore")).text();
 
     const offered = offeredHandles(html);
     expect(offered.length).toBe(3);
@@ -176,7 +176,7 @@ describe("RSS autodiscovery on the landing page", () => {
     // person to choose and given them nothing to choose by.
     await seed("sportstech", "Attention");
     await seed("wearables", "Attention");
-    const titles = discover(await (await get("/")).text()).map((l) => l.title);
+    const titles = discover(await (await get("/explore")).text()).map((l) => l.title);
     expect(titles).toHaveLength(2);
     expect(new Set(titles).size, `two feeds share the title ${titles[0]}`).toBe(2);
     for (const t of titles) expect(t).not.toBe("");
@@ -197,7 +197,7 @@ describe("RSS autodiscovery on the landing page", () => {
   it("leaves a reader holding a working feed for every feed on the page", async () => {
     await seed("sportstech", "Sportstech");
     await seed("wearables", "Wearables");
-    const html = await (await get("/")).text();
+    const html = await (await get("/explore")).text();
     const found = discover(html);
 
     const reached = new Set<string>();
@@ -218,7 +218,7 @@ describe("RSS autodiscovery on the landing page", () => {
 
   it("puts them where a reader looks, and names no feed the site does not serve", async () => {
     await seed("sportstech", "Sportstech");
-    const html = await (await get("/")).text();
+    const html = await (await get("/explore")).text();
     // `discover` already reads the head only, so an element that moved into the body leaves the
     // set empty rather than passing.
     expect(discover(html)).toHaveLength(1);
@@ -227,7 +227,7 @@ describe("RSS autodiscovery on the landing page", () => {
 
   it("escapes a handle that would otherwise break out of the attributes", async () => {
     await seed('odd" onload=x', "Odd");
-    const links = discover(await (await get("/")).text());
+    const links = discover(await (await get("/explore")).text());
     expect(links).toHaveLength(1);
     expect(links[0].href).not.toContain('" onload=');
     expect(links[0].title).toContain("&quot;");
@@ -295,7 +295,7 @@ describe("what a reader's picker is given to choose by", () => {
 
   it("tells a reader what it tells a person, about the same feed", async () => {
     await seedThree();
-    const html = await (await get("/")).text();
+    const html = await (await get("/explore")).text();
     const cards = offeredAges(html);
     const links = discover(html);
 
@@ -315,7 +315,7 @@ describe("what a reader's picker is given to choose by", () => {
 
   it("derives the age from the row rather than stating one sentence for every feed", async () => {
     await seedThree();
-    const titles = discover(await (await get("/")).text()).map((l) => l.title);
+    const titles = discover(await (await get("/explore")).text()).map((l) => l.title);
     expect(titles).toHaveLength(3);
     // A current feed, a feed silent for eight weeks and a feed that has never published are three
     // different answers to "will subscribing deliver anything?". One repeated string is agreement
@@ -325,7 +325,7 @@ describe("what a reader's picker is given to choose by", () => {
 
   it("says so for a feed that has never published, instead of falling silent", async () => {
     await seedThree();
-    const html = await (await get("/")).text();
+    const html = await (await get("/explore")).text();
     const wellbeing = discover(html).find((l) => l.href === "/wellbeing/rss.xml")!;
     expect(wellbeing, "the never-published feed is not advertised at all").toBeDefined();
     // Not a string match on this file's wording: the claim is that the emptiest destination in the
@@ -340,7 +340,7 @@ describe("what a reader's picker is given to choose by", () => {
     // case where an age-keyed title would collapse back into two identical rows.
     await seedAged("sportstech", "Attention", 3);
     await seedAged("wearables", "Attention", 3);
-    const titles = discover(await (await get("/")).text()).map((l) => l.title);
+    const titles = discover(await (await get("/explore")).text()).map((l) => l.title);
     expect(titles).toHaveLength(2);
     expect(new Set(titles).size, `two feeds share the title ${titles[0]}`).toBe(2);
   });

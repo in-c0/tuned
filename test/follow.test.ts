@@ -504,7 +504,7 @@ describe("follow_rss — the working path, disclosed before the ask and counted"
   });
 
   it("does not reach the landing page, whose views are EXP-011's denominator", async () => {
-    expect(await feedPage("/"), "follow_rss reached the landing page").not.toContain("follow_rss");
+    expect(await feedPage("/explore"), "follow_rss reached the landing page").not.toContain("follow_rss");
   });
 
   it("keeps the find page's dialog off both of these surfaces, and its own names off theirs", async () => {
@@ -513,7 +513,7 @@ describe("follow_rss — the working path, disclosed before the ask and counted"
     // find-page name appearing on a feed page would mean two surfaces writing one counter, which
     // is the thing the separate names exist to prevent.
     await seedFeed("sportstech");
-    expect(await feedPage("/"), "a find-page pulse reached the landing page").not.toContain("find_follow");
+    expect(await feedPage("/explore"), "a find-page pulse reached the landing page").not.toContain("find_follow");
     expect(await feedPage("/sportstech"), "a find-page pulse reached a feed page").not.toContain("find_follow");
   });
 });

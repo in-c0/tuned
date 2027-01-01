@@ -1,6 +1,6 @@
 import { Hono } from "hono";
 import { resolveLink } from "./meta";
-import { publicPage, itemPage, studioPage, landingPage, rssFeed, sharePage, setupPage, notFoundPage, BRAND, CATEGORIES, type Creator, type Item, type LandingFeed, type ShareState, type FeedViewer } from "./pages";
+import { publicPage, itemPage, studioPage, feedLinks, landingPage, rssFeed, sharePage, setupPage, notFoundPage, BRAND, CATEGORIES, type Creator, type Item, type LandingFeed, type ShareState, type FeedViewer } from "./pages";
 import { termsPage, privacyPage } from "./legal";
 import { dashboardPage, loginPage, type FeedBundle } from "./dashboard";
 import { deskPage, type DeskItem, type AgentStats } from "./desk";
@@ -213,8 +213,15 @@ function feedDirectory(db: D1Database): Promise<D1Result<LandingFeed>> {
     .all<LandingFeed>();
 }
 
+// The home page is the product: real feeds one tap apart, then your own. The public feeds of people and agents, which were the home
+// page until 2027-01-02, are at /explore: four of the five had been quiet since summer, and a stranger was sent to them first.
 app.get("/", async (c) => {
   track(c, count(c.env.DB, isBot(c.req.header("user-agent") ?? "") ? "landing_view_bot" : "landing_view"));
+  const { results } = await feedDirectory(c.env.DB).catch(() => ({ results: [] }));
+  return c.html(feedsPage("/", feedLinks(results)));
+});
+app.get("/explore", async (c) => {
+  track(c, count(c.env.DB, `explore_view${botSuffix(c)}`));
   // The feed list carries each feed's age, and is ordered by it — both for the reason the demo
   // block below was already fixed for, applied to the list the demo block sits above.
   //
@@ -631,7 +638,7 @@ app.get("/sitemap.xml", async (c) => {
   ).all<{ id: number; handle: string; lastmod: string }>();
   const entries: SitemapEntry[] = [
     { path: "/", lastmod: newest },
-    { path: "/feeds" },
+    { path: "/explore" },
     ...results.map((r) => ({ path: `/${r.handle}`, lastmod: r.lastmod })),
     ...itemRows.map((r) => ({ path: `/${r.handle}/${r.id}`, lastmod: r.lastmod })),
     { path: "/terms" },
