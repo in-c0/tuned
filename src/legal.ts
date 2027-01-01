@@ -113,8 +113,9 @@ export function privacyPage(): string {
   from the source, and videos play in YouTube's privacy-enhanced player. We count, without identifying you, how many browsers reach a step such as starting a feed or coming back the next day, and how many of those an ad of ours sent.</p>
   <p><b>Your YouTube channels.</b> If you name a channel for a feed, the name is kept with that feed in your browser. The optional Tuned
   extension does nothing until you press "Show my channels". From then on, each time you open YouTube it asks YouTube, in your browser, which channels you are signed in to, and keeps
-  their names, handles and pictures, and a shortened form of the account's address, on your computer. It does not read your cookies or password.
-  None of this is sent to us. "Disconnect" erases what the extension kept.</p>
+  their names, handles and pictures, a shortened form of the account's address, and the names of your feeds, on your computer. It does not read your cookies or password.
+  None of this is sent to us, sold or used for anything else. "Disconnect" erases what the extension kept. Its use of this information follows the
+  <a href="https://developer.chrome.com/docs/webstore/program-policies/user-data-faq">Chrome Web Store User Data Policy</a>, including the Limited Use requirements.</p>
   <p><b>If you ask for a link to your feeds</b>, your browser encrypts them and we store the result. The key is in the part of the link that is never sent to us,
   so we cannot read them; anyone you give the link to can. You can delete that copy from the same place you made it: its content is erased and the link stops working on every device. We delete copies nobody has opened for ${KEEP_DAYS} days. To stop abuse, requests are counted per network address: for a minute by our hosting provider, and for the day by us under a scrambled name that cannot be turned back into the address and is deleted the next day.</p>
 

@@ -9,6 +9,16 @@ Doctrine (owner, 2026-07-27): **the human contributes attention, not content.**
 Nothing is required from the creator but the link — notes are optional, never expected.
 Veto (hide) anything, anytime.
 
+## Philosophy
+
+The owner's words:
+
+> Go local-first, strictly follow user consent, never toy with user data, only collect analytics specifically relevant to bug reports, prioritizr ethical AI/data practices above all else.
+
+Where the code is not there yet: `/feeds` also counts, without identifying anybody, how many browsers reach a
+step such as starting a feed or coming back the next day, and how many of those an ad sent. That is more than bug
+reports. The [privacy page](https://justtuned.com/privacy) says so; whether it stays is the owner's decision.
+
 ## See it without an account
 
 Public feed pages and the finds on them are readable by anyone; **RSS is the only subscription that
