@@ -1,6 +1,8 @@
 import { env } from "cloudflare:test";
 import { afterEach, expect, it, vi } from "vitest";
-import { closest, deepen, spend } from "../src/pool";
+import { CATALOG_IDS } from "../src/catalog";
+import { deepen } from "../src/pool";
+import { closest, fromShelf, listOf, spend, stock } from "../src/shelf";
 
 const DB = (env as any).DB, UC = `UC${"a".repeat(22)}`;
 afterEach(() => vi.unstubAllGlobals());
@@ -20,7 +22,7 @@ it("finds the old lecture among the new uploads, by the words that are rare on t
 });
 
 it("still brings deep things when no search is left, without searching", async () => {
-  await spend(DB, 6000, 9400);
+  await spend(DB, 7600, 9400);
   const asked: string[] = [];
   vi.stubGlobal("fetch", async (u: string) => {
     const url = new URL(String(u)), what = url.pathname.split("/").pop()!; asked.push(what);
@@ -33,4 +35,30 @@ it("still brings deep things when no search is left, without searching", async (
   // Nobody has read them yet, so no maker is vouched for.
   expect(got?.channels).toEqual([]);
   expect(asked).not.toContain("search");
+});
+
+it("puts a maker found for one person on the shelf, and the next interest starts from there without YouTube", async () => {
+  const id = `UC${"b".repeat(22)}`, name = (n: number) => `Loom${String(n).padStart(7, "0")}`; let asked = 0;
+  vi.stubGlobal("fetch", async (u: string) => { asked++; const url = new URL(String(u)); return Response.json({ items: url.searchParams.get("pageToken") ? [] : Array.from({ length: 50 }, (_, n) => ({ snippet: { title: n % 2 ? `Warping a floor loom for double weave, part ${n}` : `Studio diary ${n}`, resourceId: { videoId: name(n) } } })) }); });
+  await listOf(id, DB, "k");
+  expect(asked).toBe(1);
+  await listOf(id, DB, "k");
+  expect(asked).toBe(1);
+  const found = await fromShelf("floor loom weaving", "double weave warping", DB, 50);
+  expect(asked).toBe(1);
+  expect(found.ids).toHaveLength(14); // no channel fills it alone
+  expect(found.strong).toBe(14);
+  expect(found.ids.every((v) => Number(v.slice(4)) % 2)).toBe(true);
+  expect((await fromShelf("naval history", "ironclads", DB, 50)).ids).toEqual([]);
+});
+
+it("stocks channels chosen by hand, each once, and stops when the day is no longer young", async () => {
+  vi.stubGlobal("fetch", async (u: string) => Response.json({ items: [{ snippet: { title: "Something", resourceId: { videoId: "ccccccccccc" } } }] }));
+  await DB.prepare("DELETE FROM youtube_units").run();
+  expect(CATALOG_IDS.length).toBeGreaterThan(1000);
+  expect(CATALOG_IDS.every((id) => /^UC[\w-]{22}$/.test(id))).toBe(true);
+  expect(await stock(DB, "k", 3)).toBe(3);
+  expect(await stock(DB, "k", 3)).toBe(3);
+  await spend(DB, 2600, 9400);
+  expect(await stock(DB, "k", 3)).toBe(0);
 });

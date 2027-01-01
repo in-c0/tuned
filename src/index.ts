@@ -18,6 +18,7 @@ import keep, { sweepKept } from "./keep";
 import { sweepDaily } from "./interest-channels";
 import { sweepFit } from "./fit";
 import { sweepPool } from "./pool";
+import { stock } from "./shelf";
 import { sweepIntent } from "./intent";
 import { pub, people, page as publicPages } from "./people";
 import { feedsPage } from "./feeds";
@@ -2043,6 +2044,8 @@ export async function runIngestion(env: Bindings, sync = syncConnection): Promis
   // Weighing every kept copy reads them all, so the sweep runs once a day, not every half hour.
   const at = new Date();
   if (at.getUTCHours() === 3 && at.getUTCMinutes() < 30) { await sweepKept(env.DB).catch((e) => console.error("keep sweep failed", String(e))); await sweepDaily(env.DB); await sweepFit(env.DB).catch(() => {}); await sweepPool(env.DB).catch(() => {}); await sweepIntent(env.DB).catch(() => {}); }
+  const key = (env as { YOUTUBE_API_KEY?: string }).YOUTUBE_API_KEY;
+  if (key) await stock(env.DB, key).then(async (n) => { if (n) await count(env.DB, "shelf_stocked"); }).catch((e) => console.error("shelf", String(e)));
   if (!env.SPOTIFY_CLIENT_ID) {
     await count(env.DB, "cron_no_credentials");
     console.log(JSON.stringify({ level: "error", message: "spotify sync skipped: no credentials" }));

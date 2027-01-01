@@ -2015,6 +2015,8 @@ export const INTERESTS: [string, string[], string[], number[]][] = [
   ["High protein cooking", ["fitness cooking", "macro friendly recipes"], [], [488, 727]],
 ];
 
+/** Every channel chosen by hand, those used by the first interests first. */
+export const CATALOG_IDS: string[] = [...new Set(INTERESTS.flatMap(([, , , at]) => at))].map((n) => CHANNELS[n]?.[0]).filter(Boolean);
 const TRAITS = new Map(CHANNELS.map(([id, , t]) => [id, t]));
 export const traitsOf = (id: string) => TRAITS.get(id);
 
