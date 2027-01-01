@@ -148,10 +148,12 @@ function wall() {
   <h1 tabindex="-1">What are you curious about today?</h1>
   ${used && !store.isKept() ? keepNote() : ""}
   ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
+  ${state.feeds.length > 1 ? `<section class="today" id="today"><h2>Today, one from each</h2><div class="strip">${'<div class="mini skel"></div>'.repeat(Math.min(6, state.feeds.length))}</div></section>` : ""}
   <div class="wall">${many ? newTile : ""}${state.feeds.map(tile).join("")}
   ${many ? "" : newTile}
   <button class="tile plain" data-surprise><b>Surprise me</b><span class="n">Something you never asked for</span></button></div>${small}</div>`;
   const apply = () => app.querySelectorAll("[data-open]").forEach((t) => { t.hidden = many && !byId(t.dataset.open)?.name.toLowerCase().includes(filter.toLowerCase()); });
+  today();
   const fi = app.querySelector(".find"); if (fi) { fi.oninput = () => { filter = fi.value; apply(); }; apply(); }
   // Tiles fill in as they scroll into view, so a wall of a hundred does not fire a hundred requests.
   const io = new IntersectionObserver((es) => es.forEach(async (e) => {
@@ -161,7 +163,7 @@ function wall() {
       const { items } = await load(f), r = rank(f, items, Date.now(), [], f.last);
       if (e.target.querySelector("b").textContent !== f.name) e.target.querySelector("b").textContent = f.name;
       const fresh = f.last ? r.filter((x) => Date.parse(x.item.picked || x.item.at || 0) > f.last).length : 0;
-      n.textContent = !r.length ? "Needs a channel" : fresh ? `${fresh} new` : `${r.length} waiting`;
+      n.textContent = !r.length ? "Needs a channel" : fresh ? `${fresh} new` : `${r.length} to explore`;
       const pic = r.find((x) => x.item.thumb && x.item.kind === "video") || r.find((x) => x.item.thumb), img = e.target.querySelector(".peek");
       if (pic) { img.onload = () => { img.hidden = false; }; img.src = pic.item.thumb.replace("hqdefault", "mqdefault"); }
     } catch { n.textContent = "Could not refresh"; }
@@ -202,7 +204,23 @@ function welcome() {
   show();
 }
 
+/** One thing from each interest, another one tomorrow. What came out since the last visit goes first; otherwise the day picks among the best few. */
+function today() {
+  const box = document.getElementById("today"); if (!box) return; const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5), slots = [...box.querySelectorAll(".mini")];
+  [...state.feeds].sort((a, b) => b.last - a.last).slice(0, slots.length).forEach(async (f, n) => {
+    const at = slots[n];
+    try {
+      const r = rank(f, (await load(f)).items, Date.now(), [], f.last).filter((x) => x.item.kind === "video" && !x.item.sent), fresh = f.last && r.slice(0, 20).find((x) => Date.parse(x.item.picked || x.item.at || 0) > f.last), best = r.slice(0, 5);
+      const x = fresh || best[(day + [...f.id].reduce((s, c) => s + c.charCodeAt(0), 0)) % best.length]; if (!x) throw 0;
+      const t = document.createElement("template"); t.innerHTML = `<button class="mini" data-today="${f.id}" data-id="${esc(x.item.id)}" style="${paint(f)}"><img src="${esc(x.item.thumb.replace("hqdefault", "mqdefault"))}" alt="" loading="lazy"><i>${esc(f.name)}${fresh ? " · new" : ""}</i><b>${esc(x.item.title)}</b></button>`;
+      at.replaceWith(t.content.firstElementChild);
+    } catch { at.remove(); if (!box.querySelector(".mini")) box.remove(); }
+  });
+}
+
 // ---------- somebody's sentence, answered ----------
+/** What was tapped to get into a feed leads it, until the wall is seen again. */
+let lead = [];
 let demoAt = 0; const demoFeeds = new Map();
 const demoFeed = (n) => { if (!demoFeeds.has(n)) { const d = DEMOS[n], f = make(d.q, []); Object.assign(f, { name: d.name, color: d.color, temp: true }); demoFeeds.set(n, f); } return demoFeeds.get(n); };
 /** Seeing one sentence become one world, and the next another, says what this is better than words do. */
@@ -217,7 +235,7 @@ function demo() {
     if (demoAt + 1 < DEMOS.length) load(demoFeed(demoAt + 1)).catch(() => {});
   }).catch(() => { if (on()) { strip.removeAttribute("aria-busy"); strip.innerHTML = `<p class="lead">This example did not load. Yours may.</p>`; } });
 }
-function openDemo(id) { const f = demoFeed(demoAt); kind = "all"; if (id) f.first = id; else delete f.first; history.pushState(0, "", "#look"); feedView(f); scrollTo(0, 0); }
+function openDemo(id) { const f = demoFeed(demoAt); kind = "all"; lead = [f.id, id]; history.pushState(0, "", "#look"); feedView(f); scrollTo(0, 0); }
 
 // ---------- one feed ----------
 let since = 0, current = null, kind = "all", token = 0, shown = PAGE, data = null, playing = null;
@@ -273,7 +291,7 @@ function draw(keep = 0) {
   const fixed = live.slice(0, keep), pin = playing && live.includes(playing) && !fixed.includes(playing) ? playing : null, at = pin ? live.indexOf(pin) : -1;
   const above = [...fixed, ...(pin ? [pin] : [])].map((a) => itemsNow.get(a.dataset.id)).filter(Boolean);
   const all = rank(f, data.items, Date.now(), above, since).filter((r) => !kinds() || kinds().includes(r.item.kind));
-  if (f.first) { const i = all.findIndex((r) => r.item.id === f.first); if (i > 0) all.unshift(...all.splice(i, 1)); }
+  if (lead[0] === f.id) { const i = all.findIndex((r) => r.item.id === lead[1]); if (i > 0) all.unshift(...all.splice(i, 1)); }
   for (const r of all) itemsNow.set(r.item.id, r.item);
   const have = new Map(live.map((a) => [a.dataset.id, a])), want = [...fixed];
   for (const r of all.slice(0, Math.max(0, shown - above.length))) {
@@ -688,6 +706,7 @@ document.addEventListener("click", (e) => {
   if ("tube" in s) return tubeDialog();
   if ("switch" in s) return switchDialog();
   if ("native" in s) return tube.openAs(current.yt, s.native ? `/watch?v=${s.native}` : "/");
+  if ("today" in s) { const f = byId(s.today); if (!f) return gone(); lead = [f.id, s.id]; return open(f.id); }
   if ("demo" in s) { demoAt = +s.demo; demo(); document.querySelector(`[data-demo="${demoAt}"]`)?.focus({ preventScroll: true }); return; }
   if ("demoOpen" in s) return openDemo(s.id);
   if ("people" in s) return peopleDialog();
@@ -730,7 +749,7 @@ function surprise() {
   const pool = TOPICS.filter((t) => !state.feeds.some((f) => same(f.name, t))); if (!pool.length) return toast("You already follow every one of ours. Type your own.");
   const f = make(pool[Math.floor(Math.random() * pool.length)]); f.temp = true; kind = "all"; history.pushState(0, "", "#surprise"); feedView(f); scrollTo(0, 0);
 }
-function keepTemp() { const f = current; delete f.temp; delete f.first; for (const [n, d] of demoFeeds) if (d === f) demoFeeds.delete(n); store.add(f); open(f.id); toast(`${f.name} is yours now`); }
+function keepTemp() { const f = current; delete f.temp; for (const [n, d] of demoFeeds) if (d === f) demoFeeds.delete(n); store.add(f); open(f.id); toast(`${f.name} is yours now`); }
 document.addEventListener("submit", async (e) => {
   if (!e.target.matches(".need")) return; e.preventDefault();
   const f = current, u = e.target.u.value.trim(), er = e.target.querySelector(".err"); if (!u) return; er.textContent = "Looking…";
@@ -749,7 +768,7 @@ document.addEventListener("keydown", (e) => {
 function route() {
   const h = location.hash; document.getElementById("toast").classList.remove("on");
   document.querySelectorAll("dialog").forEach((d) => d.close());
-  const toWall = () => { const from = current; current = null; playing = null; token++; wall(); return from; };
+  const toWall = () => { lead = []; const from = current; current = null; playing = null; token++; wall(); return from; };
   if (h.startsWith("#a=") || h.startsWith("#k=")) { history.replaceState(0, "", "/feeds"); toWall(); return h[1] === "a" ? importDialog(h.slice(3)) : restoreDialog(h.slice(3)); }
   const w = h.match(/^#w=([\w-]{11})$/)?.[1]; if (w) { current = null; playing = null; token++; return void watchView(w); }
   const f = h.startsWith("#f=") && byId(h.slice(3));
