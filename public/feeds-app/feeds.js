@@ -117,7 +117,7 @@ function wall() {
   document.title = "Tuned — Your interests. Your algorithms.";
   if (!state.feeds.length) return welcome();
   const used = state.feeds.some((f) => f.log.length), many = state.feeds.length > 8;
-  app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : `Keep<span class="wide">&nbsp;my feeds</span>`}</button><button class="quiet" data-tube>YouTube<span class="wide">&nbsp;channels</span></button><button class="quiet" data-people>Follow<span class="wide">&nbsp;people</span></button></nav></header>
+  app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : "Keep my feeds"}</button><button class="quiet" data-people>Follow others</button></nav></header>
   <h1 tabindex="-1">What are you curious about today?</h1>
   ${used && !store.isKept() ? keepNote() : ""}
   ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
@@ -132,7 +132,7 @@ function wall() {
     const f = byId(e.target.dataset.open), n = e.target.querySelector(".n");
     try {
       const { items } = await load(f), r = rank(f, items, Date.now(), [], f.last);
-      const fresh = f.last ? r.filter((x) => x.item.at && Date.parse(x.item.at) > f.last).length : 0;
+      const fresh = f.last ? r.filter((x) => Date.parse(x.item.picked || x.item.at || 0) > f.last).length : 0;
       n.textContent = !r.length ? "Needs a channel" : fresh ? `${fresh} new` : `${r.length} waiting`;
       const pic = r.find((x) => x.item.thumb && x.item.kind === "video") || r.find((x) => x.item.thumb), img = e.target.querySelector(".peek");
       if (pic) { img.onload = () => { img.hidden = false; }; img.src = pic.item.thumb.replace("hqdefault", "mqdefault"); }
@@ -145,7 +145,7 @@ const suggestions = `<datalist id="topics">${TOPICS.map((t) => `<option value="$
 let picks = [];
 function welcome() {
   document.title = "Tuned — Your interests. Your algorithms.";
-  app.innerHTML = `<div class="wrap first">${top}<nav><button class="quiet" data-people>Follow people</button></nav></header>
+  app.innerHTML = `<div class="wrap first">${top}<nav><button class="quiet" data-people>Follow others</button></nav></header>
   <h1 tabindex="-1">Your interests. Your algorithms.</h1>
   <p class="sub">Every interest gets a feed of its own. It learns only when you say so, never from what you watched.</p>
   <form class="type"><input name="n" maxlength="60" list="topics" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="Try carburetors" aria-label="Type an interest"><button class="big">Add</button></form>${suggestions}
@@ -178,7 +178,7 @@ const others = () => state.feeds.filter((x) => x !== current).sort((a, b) => b.l
 async function feedView(f, focus = true) {
   current = f; data = null; playing = null; shown = PAGE; since = f.last; const mine = ++token;
   document.title = `${f.name} — Tuned`;
-  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.yt ? `<button class="round" data-native aria-label="Open YouTube as ${esc(f.yt.name)}">YouTube ↗</button>` : !f.temp && (tube.youtube().connected || state.feeds.some((x) => x.yt)) ? `<button class="round" data-tube>Link YouTube</button>` : ""}${f.temp ? "" : `<button class="round" data-publish>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
+  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.temp ? "" : `<button class="round" data-publish>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
   <h2 tabindex="-1">${esc(f.name)}</h2><div class="kinds" role="group" aria-label="Show">${KINDS.filter(([k]) => k !== "seen" || !f.temp).map(([k, n]) => `<button class="round" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join("")}</div></section>
   <p class="status" role="status">${f.channels.length || !f.src.includes("youtube") ? "" : `Finding people who make videos about ${esc(f.name)}…`}</p>
   <div id="ask"></div><div class="list" id="list" aria-busy="true">${'<div class="skel"></div>'.repeat(6)}</div><div class="list" id="seen" hidden></div><div id="foot"></div></div>
@@ -303,13 +303,15 @@ function publishDialog(f) {
       if (!first) toast("Your page is up to date"); else d.querySelector("[data-live]").scrollIntoView({ block: "nearest" });
     } catch (x) { er.textContent = x.message === "Failed to fetch" ? "Tuned could not be reached. Nothing was changed." : x.message; label(); }
   };
+  if (f.pub) fetch(`/api/public/${f.pub.id}`).then((r) => (r.status === 410 ? r.json() : null)).then((j) => { if (j?.error === "held") er.textContent = "People reported this page, so nobody can see it until Tuned has looked at it."; }).catch(() => {});
   d.querySelector("[data-copy-link]").onclick = (e) => copy(link(), e.target);
   d.querySelector("[data-public-link]").onfocus = (e) => e.target.select();
   const down = d.querySelector("[data-unpublish]"); down.onclick = async () => {
     if (!f.pub) return; if (!down.dataset.sure) { down.dataset.sure = 1; down.textContent = "Take it down for everybody?"; return; }
-    try { const r = await fetch(`/api/public/${f.pub.id}`, { method: "DELETE", headers: { "x-secret": f.pub.secret } }); if (!r.ok && r.status !== 404) throw 0; edit(f, () => { f.pub = null; }); showPublish(); d.close(); toast("Your page is gone. Whoever copied the feed keeps their copy."); } catch { er.textContent = "It could not be taken down just now. Try again."; }
+    try { await unpublish(f); edit(f, () => { f.pub = null; }); showPublish(); d.close(); toast("Your page is gone. Whoever copied the feed keeps their copy."); } catch { er.textContent = "It could not be taken down just now. Try again."; }
   };
 }
+async function unpublish(f) { const r = await fetch(`/api/public/${f.pub.id}`, { method: "DELETE", headers: { "x-secret": f.pub.secret } }); if (!r.ok && r.status !== 404) throw new Error(r.status); }
 const lastName = () => { try { return localStorage.getItem("tuned.name") || ""; } catch { return ""; } };
 
 // ---------- using what others chose ----------
@@ -320,12 +322,14 @@ async function copyFeed(id) {
   const f = store.cleanFeed({ ...j.feed, id: uid(), made: Date.now() }); if (!f) return toast("That page does not hold a feed.");
   // Beside a feed of the same name, a copy that looks the same cannot be told apart.
   if (state.feeds.some((x) => same(x.name, f.name))) f.name = `${f.name.slice(0, 40)}${j.curator ? ` by ${j.curator}` : " 2"}`.slice(0, 60); if (state.feeds.some((x) => x.color === f.color)) f.color = nextColor();
-  store.add(f); warnIfBlocked(); reached("copied"); open(f.id); toast(`${f.name} is yours now. It learns only from you.`);
+  store.add(f); warnIfBlocked(); reached("copied"); open(f.id); afterwards(`${f.name} is yours now. It learns only from you.`);
 }
+/** Said once the feed is open: opening one clears whatever was being said. */
+const afterwards = (m) => setTimeout(() => toast(m), 400);
 function follow(f, p) {
   if (f.people.length >= 12) return toast("Twelve people per feed for now. Remove one in Algorithm first.");
   if (!edit(f, () => { if (!f.people.some((x) => x.ref === p.ref)) f.people = [...f.people, { ref: p.ref, name: p.name }]; })) return gone();
-  reached("followed"); if (current === f) feedView(f); else open(f.id); toast(`What ${p.name} chooses now arrives in ${f.name}`);
+  reached("followed"); if (current === f) feedView(f); else open(f.id); afterwards(`What ${p.name} chooses now arrives in ${f.name}`);
 }
 function followDialog(p) {
   const fresh = p.about || "", there = state.feeds.find((f) => same(f.name, fresh)), start = (n) => { const f = make(n); store.add(f); warnIfBlocked(); follow(f, p); };
@@ -341,7 +345,7 @@ async function findPerson(raw) {
 }
 /** Somewhere to look: who chose something lately, and a place for a link somebody sent. */
 async function peopleDialog() {
-  const d = dialog("Follow people and agents", `<p class="lead">What they choose goes into the feed you say, when it is about that interest. Your feed still learns only from you.</p><div class="who" data-who><p class="lead">Looking…</p></div>
+  const d = dialog("Follow others", `<p class="lead">What they choose goes into the feed you say, when it is about that interest. Your feed still learns only from you.</p><div class="who" data-who><p class="lead">Looking…</p></div>
   <form class="row" style="margin-top:14px"><input name="u" placeholder="A link to somebody’s page" aria-label="A link to a Tuned page, or a name like @sportstech" autocapitalize="off"><button class="big">Follow</button></form><p class="err" role="alert"></p><p class="lead"><a href="/">See every public feed</a></p>`);
   const er = d.querySelector(".err"), go = (p) => { d.close(); followDialog(p); };
   d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const u = e.target.u.value.trim(); if (!u) return; er.textContent = ""; try { go(await findPerson(u)); } catch (x) { er.textContent = x.message; } };
@@ -404,7 +408,7 @@ function sendDialog(a, item) {
   d.querySelectorAll("[data-to]").forEach((b) => { b.onclick = () => {
     const target = byId(b.dataset.to); if (!target) return d.close();
     const box = b.getBoundingClientRect(), r = a.getBoundingClientRect(), before = target.sent.find((x) => x.id === item.id);
-    edit(target, () => { const now = Date.now(); release(target, item.id, now); target.log = target.log.filter((l) => l.item.id !== item.id); target.sent = [{ ...item, sent: from.name, sentAt: now + 1 }, ...target.sent.filter((x) => x.id !== item.id)].slice(0, 50); learn(target, item, 1); });
+    edit(target, () => { const now = Date.now(); release(target, item.id, now); target.log = target.log.filter((l) => l.item.id !== item.id); target.sent = [{ ...item, fit: undefined, via: undefined, sent: from.name, sentAt: now + 1 }, ...target.sent.filter((x) => x.id !== item.id)].slice(0, 50); learn(target, item, 1); });
     edit(from, () => { from.sent = from.sent.filter((x) => x.id !== item.id); from.profile.done[item.id] = Date.now(); note(from, item, `Sent to ${target.name}`); });
     reached("steered"); d.close();
     a.style.transform = `translate(${box.x - r.x}px,${box.y - r.y}px) scale(.12)`; const at = takeAway(a, "fly");
@@ -475,7 +479,10 @@ function algoDialog(f) {
     const a = b.dataset.a;
     if (a === "share") copy(`${location.origin}/feeds#a=${encode(portable({ ...f, ...now }))}`, b);
     if (a === "dup") { apply(); dead = true; const c = structuredClone(f); c.id = uid(); c.name = `${f.name} 2`; c.color = nextColor(); c.made = Date.now(); c.lessons = f.lessons.map((l) => ({ ...l })); c.pub = null; store.add(c); d.close(); open(c.id); }
-    if (a === "del") { if (b.dataset.sure) { dead = true; store.remove(f.id); d.close(); location.hash = ""; toast(`${f.name} is deleted`); } else { b.dataset.sure = 1; b.textContent = "Delete it and what you taught it?"; } }
+    if (a === "del") { if (b.dataset.sure) {
+      // Its page would otherwise stay up with nobody left who can take it down.
+      if (f.pub) { b.disabled = true; try { await unpublish(f); } catch { b.disabled = false; return toast("Its public page could not be taken down just now, so nothing was deleted."); } }
+      dead = true; store.remove(f.id); d.close(); location.hash = ""; toast(`${f.name} is deleted`); } else { b.dataset.sure = 1; b.textContent = f.pub ? "Delete it, its public page and what you taught it?" : "Delete it and what you taught it?"; } }
   });
   d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const u = e.target.u.value.trim(), er = d.querySelector(".err"); if (!u) return; er.textContent = "Looking…";
     try { const n = await addChannel(now, u); er.textContent = ""; toast(`Added ${n}`); e.target.reset(); chs(); d.querySelector("[data-src=youtube]").setAttribute("aria-pressed", "true"); } catch (x) { er.textContent = x.message; } };
@@ -603,9 +610,6 @@ document.addEventListener("click", (e) => {
   if ("home" in s) { location.hash = ""; return; }
   if ("new" in s) return newDialog();
   if ("keep" in s) return keepDialog();
-  if ("tube" in s) return tubeDialog();
-  if ("switch" in s) return switchDialog();
-  if ("native" in s) return tube.openAs(current.yt, s.native ? `/watch?v=${s.native}` : "/");
   if ("people" in s) return peopleDialog();
   if ("publish" in s) return publishDialog(current);
   if ("algo" in s) return current.temp ? keepTemp() : algoDialog(current);

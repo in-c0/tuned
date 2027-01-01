@@ -9,6 +9,7 @@ import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
 import { letters, question, withFit } from "../src/fit";
+import { nameOf } from "../src/people";
 // @ts-expect-error plain browser module, no types
 import { DIALS, blank, learn, unlearn, forget, knew, isBasic, rank, score, portable, words } from "../public/feeds-app/rank.js";
 // @ts-expect-error plain browser module, no types
@@ -140,8 +141,21 @@ describe("what somebody else chose", () => {
     expect(ids([via("a", "Kimchi at home"), via("b", "Kimchi at home 2", { fit: 1 }), via("c", "Kimchi at home 3", { fit: 0 })])).toEqual([]);
     expect(ids([via("d", "A rule nobody broke", { fit: 2 })])).toEqual(["d"]); expect(ids([via("e", "Quantum physics leaps"), via("g", "Quantum of solace")])).toEqual(["e"]); expect(ids([via("f", "Spooky", { home: 1 })])).toEqual(["f"]);
   });
+  it("is in sight at once, and one person never fills a feed", () => {
+    const mine = Array.from({ length: 20 }, (_, n) => item(`m${n}`, `Quantum physics ${n}`, { fit: 2 })), theirs = Array.from({ length: 20 }, (_, n) => via(`v${n}`, `Entangled ${n}`, { fit: 2 }));
+    const top = rank(feed(), [...theirs, ...mine], NOW).slice(0, 10).map((r: any) => !!r.item.via); expect(top.slice(0, 3)).toContain(true); expect(top.filter(Boolean).length).toBeLessThanOrEqual(4);
+  });
+  it("does not say that a neighbour, or something sent here, is about the interest because of a shared word", () => {
+    expect(rank(feed(), [item("n", "Quantum physics toys", { fit: 1 })], NOW)[0].why.join()).not.toContain("it is about");
+  });
   it("is not called new because it was chosen today", () => {
     const why = rank(feed(), [via("d", "Old thing", { fit: 2 })], NOW)[0].why.join(); expect(why).toContain("chosen by Mina"); expect(why).not.toMatch(/just came out|recent/);
+  });
+});
+
+describe("the name on a page", () => {
+  it("cannot be an address or pass for us", () => {
+    expect(nameOf("YouTube Official prize.site")).toBe(""); expect(nameOf("Mina K. and J.R.")).toBe("Mina K. and J.R."); expect(nameOf("지혜")).toBe("지혜");
   });
 });
 
@@ -149,7 +163,7 @@ describe("a page somebody publishes", () => {
   const A = "yt:aaaaaaaaaaa", B = "yt:bbbbbbbbbbb", GONE = "yt:ggggggggggg";
   const oembed = () => vi.stubGlobal("fetch", async (u: string) => (String(u).includes("ggggggggggg") ? new Response("no", { status: 404 }) : Response.json({ title: "Real title <b>", author_name: "Real maker" })));
   const call = async (method: string, path: string, body?: unknown, headers: Record<string, string> = {}) => {
-    const ctx = createExecutionContext(), r = await worker.fetch(new Request(`https://justtuned.com${path}`, { method, headers: { "content-type": "application/json", origin: "https://justtuned.com", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), env as any, ctx); await waitOnExecutionContext(ctx); return r;
+    const ctx = createExecutionContext(), r = await worker.fetch(new Request(`https://justtuned.com${path}`, { method, headers: { "content-type": "application/json", origin: "https://justtuned.com", ...headers }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }), { ...env, ADMIN_KEY: "test-admin-key" } as any, ctx); await waitOnExecutionContext(ctx); return r;
   };
   const algo = { name: "Clay <script>", color: "#112233", query: "pottery", more: "glaze", less: "", dials: { fun: 15 }, src: ["youtube", "evil"], channels: [{ id: "UC" + "a".repeat(22), name: "Potter" }], profile: { taught: "private lesson" }, sent: ["private"] };
   const make = async (picks = [A, B]) => (await (await call("POST", "/api/public", { feed: algo, curator: "Mina https://spam.shop", picks })).json()) as { id: string; secret: string; picks: string[] };
@@ -173,7 +187,11 @@ describe("a page somebody publishes", () => {
   it("goes out of sight after three connections report it, not one connection three times", async () => {
     oembed(); const { id } = await make(), report = (ip: string) => call("POST", `/api/public/${id}/report`, {}, { "cf-connecting-ip": ip });
     for (let i = 0; i < 4; i++) await report("203.0.113.1"); expect((await call("GET", `/c/${id}`)).status).toBe(200);
-    await report("203.0.113.2"); await report("198.51.100.3"); expect((await call("GET", `/c/${id}`)).status).toBe(410);
+    await report("203.0.113.2"); expect((await call("GET", `/c/${id}`)).status).toBe(200);
+    expect((await call("POST", `/api/public/${id}/report`, {}, { origin: "https://evil.test", "cf-connecting-ip": "198.51.100.9" })).status).toBe(403);
+    await report("198.51.100.3"); expect((await call("GET", `/c/${id}`)).status).toBe(410); expect(((await (await call("GET", `/api/public/${id}`)).json()) as any).error).toBe("held");
+    const key = { "x-admin-key": "test-admin-key" }; expect((await call("GET", "/api/public/reported")).status).toBe(401); expect((await call("POST", `/api/public/${id}/state`, { state: "live" })).status).toBe(401);
+    { expect(JSON.stringify(await (await call("GET", "/api/public/reported", undefined, key)).json())).toContain(id); await call("POST", `/api/public/${id}/state`, { state: "live" }, key); expect((await call("GET", `/c/${id}`)).status).toBe(200); }
   });
   it("can be followed by name or link, and nothing private of an agent's feed comes along", async () => {
     oembed(); const db = env.DB as D1Database, { id } = await make();

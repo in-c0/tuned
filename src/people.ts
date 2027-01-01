@@ -16,8 +16,9 @@ import { connection, line, underDailyLimit } from "./interest-channels";
 import { count, isBot } from "./metrics";
 import { publicFeedPage, goneFeedPage } from "./public-page";
 import { ABOUT } from "./pages";
+import { keyConfigured, keyMatches } from "./keys";
 
-type Env = { Bindings: { DB: D1Database; AI?: AiRunner; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };
+type Env = { Bindings: { DB: D1Database; ADMIN_KEY?: string; AI?: AiRunner; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };
 export type Algorithm = { name: string; color: string; query: string; more: string; less: string; dials: Record<string, number>; src: string[]; channels: { id: string; name: string }[] };
 export type Pick = { id: string; title: string; by: string; at: string };
 export type PublicFeed = { id: string; feed: Algorithm; curator: string; picks: Pick[]; made_at: string; changed_at: string };
@@ -37,6 +38,8 @@ const address = (c: Context<Env>) => connection(c.req.header("cf-connecting-ip")
 
 /** A name somebody typed: one short line of words. Anything that looks like a link or markup is taken out. */
 export const plain = (s: unknown, n: number) => (typeof s === "string" ? line(s.normalize("NFC").replace(/<[^>]*>/g, " ").replace(/\b(?:https?:\/\/|www\.)\S*/gi, " ").replace(/\b[\p{L}\p{N}-]+\.(?:com|net|org|io|co|xyz|ru|shop|app|link|me|tv|gg|ly)\b\S*/giu, " ").replace(/[<>"`\u0000-\u001f\u200b-\u200f\u202a-\u202e]/g, " ")).slice(0, n).trim() : "");
+/** The name on a page: no address of any kind, and not ours or YouTube's. */
+export const nameOf = (s: unknown) => line(plain(typeof s === "string" ? s.replace(/[\p{L}\p{N}-]{2,}\.\p{L}{2,}\S*/gu, " ").replace(/\b(youtube|google|tuned|official|admin|verified)\b/giu, " ") : "", 40));
 function algorithm(x: unknown): Algorithm | null {
   const o = (x && typeof x === "object" ? x : {}) as Record<string, unknown>, name = plain(o.name, 60), query = cleanQuery(typeof o.query === "string" ? o.query : "") || cleanQuery(name);
   if (!name || !query) return null;
@@ -58,7 +61,7 @@ async function describe(ids: string[]): Promise<Map<string, { title: string; by:
   if (!answered) throw new Error("YouTube did not answer");
   return out;
 }
-type Row = { id: string; key_hash: string; curator: string; feed: string; picks: string; state: string; made_at: string; changed_at: string };
+type Row = { id: string; key_hash: string; curator: string; feed: string; picks: string; state: string; reports: number; made_at: string; changed_at: string };
 const open = (r: Row): PublicFeed => ({ id: r.id, feed: JSON.parse(r.feed), curator: r.curator, picks: JSON.parse(r.picks), made_at: r.made_at, changed_at: r.changed_at });
 const find = async (db: D1Database, id: string) => { if (!/^[\w-]{12}$/.test(id)) return null; await ensure(db); return db.prepare("SELECT * FROM public_feeds WHERE id = ?").bind(id).first<Row>(); };
 
@@ -71,7 +74,7 @@ async function body(c: Context<Env>): Promise<Body | { error: string; status: 40
   const asked = Array.isArray(b.picks) ? b.picks : [], picks = [...new Set(asked.filter((p): p is string => typeof p === "string" && /^yt:[\w-]{11}$/.test(p)))];
   if (!picks.length || picks.length !== new Set(asked).size) return { error: "Choose at least one video. Only YouTube videos can be published for now.", status: 400 };
   if (picks.length > MAX_PICKS) return { error: `At most ${MAX_PICKS} videos on one page.`, status: 400 };
-  return { feed, curator: plain(b.curator, 40), picks };
+  return { feed, curator: nameOf(b.curator), picks };
 }
 
 export const pub = new Hono<Env>();
@@ -106,12 +109,25 @@ pub.delete("/:id", async (c) => {
   await c.env.DB.prepare("UPDATE public_feeds SET state = 'deleted', curator = '', feed = '{}', picks = '[]' WHERE id = ?").bind(row.id).run();
   return c.json({ ok: true });
 });
-pub.get("/:id", async (c) => { const row = await find(c.env.DB, c.req.param("id")); return row?.state === "live" ? c.json(open(row)) : c.json({ error: "gone" }, row ? 410 : 404); });
+pub.get("/reported", async (c) => {
+  if (!(await admin(c))) return c.json({ error: "unauthorized" }, 401); await ensure(c.env.DB);
+  const { results } = await c.env.DB.prepare("SELECT id, state, reports, curator, feed, picks, made_at, changed_at FROM public_feeds WHERE state = 'held' OR (reports > 0 AND state = 'live') ORDER BY reports DESC LIMIT 100").all<Row>();
+  return c.json({ pages: results.map((r) => ({ ...open(r), state: r.state, reports: r.reports })) });
+});
+pub.get("/:id", async (c) => { const row = await find(c.env.DB, c.req.param("id")); return row?.state === "live" ? c.json(open(row)) : c.json({ error: row?.state === "held" ? "held" : "gone" }, row ? 410 : 404); });
+/** For whoever looks after Tuned: what was reported, and putting a page back or taking it away for good. Needs the admin key. */
+const admin = async (c: Context<Env>) => keyConfigured(c.env.ADMIN_KEY ?? "") && (await keyMatches(c.req.header("x-admin-key") ?? "", c.env.ADMIN_KEY!));
+pub.post("/:id/state", async (c) => {
+  if (!(await admin(c))) return c.json({ error: "unauthorized" }, 401); const row = await find(c.env.DB, c.req.param("id")), to = (await c.req.json<{ state?: string }>().catch(() => ({ state: "" }))).state;
+  if (!row || row.state === "deleted") return c.json({ error: "gone" }, 410); if (to !== "live" && to !== "held") return c.json({ error: "live or held" }, 400);
+  await c.env.DB.prepare("UPDATE public_feeds SET state = ?, reports = 0 WHERE id = ?").bind(to, row.id).run(); return c.json({ ok: true });
+});
 /** Three different connections in one day take a page out of sight until somebody has looked at it. */
 pub.post("/:id/report", async (c) => {
   const row = await find(c.env.DB, c.req.param("id")); if (row?.state !== "live") return c.json({ ok: true });
+  const from = c.req.header("origin"); if (from && from !== new URL(c.req.url).origin) return c.json({ error: "not from here" }, 403);
   if (await underDailyLimit(c.env.DB, `report:${row.id}:${address(c)}`, 1)) {
-    await c.env.DB.prepare("UPDATE public_feeds SET reports = reports + 1, state = CASE WHEN reports + 1 >= ? THEN 'held' ELSE state END WHERE id = ?").bind(REPORTS_TO_HIDE, row.id).run(); track(c, count(c.env.DB, "public_reported"));
+    await c.env.DB.prepare("UPDATE public_feeds SET reports = reports + 1, state = CASE WHEN ? THEN 'held' ELSE state END WHERE id = ?").bind(await underDailyLimit(c.env.DB, `reports:${row.id}`, REPORTS_TO_HIDE - 1) ? 0 : 1, row.id).run(); track(c, count(c.env.DB, "public_reported"));
   }
   return c.json({ ok: true });
 });

@@ -54,6 +54,8 @@ const INVENTORY: Record<string, Entry> = {
   "DELETE /api/public/:id": { uncounted: "somebody took their page down; the only honest record of that is none" },
   "POST /api/public/:id/report": { writes: "public_reported, once a day per connection and page" },
   "GET /c/:id": { writes: "public_view[_bot], only for a page that exists" },
+  "GET /api/public/reported": { uncounted: "the owner looking at reported pages with the admin key; not a visit" },
+  "POST /api/public/:id/state": { uncounted: "the owner putting a page back or out of sight with the admin key; the report itself was counted" },
   "GET /api/people/list": { uncounted: "a short list a page shows in a dialog; what somebody does with it is counted as feeds_followed" },
   "GET /api/people/": { writes: "fit_failed / fit_limited / fit_capped when a verdict could not be made; following itself is counted once by the page as feeds_followed" },
   "GET /api/discover/channels": { writes: "discover_interest[_bot]; the phrase and the channels found are kept as a cache row, without anything about who asked" },
