@@ -92,10 +92,10 @@ describe("every item is read against the interest, whoever made it", () => {
   const calls = { n: 0 }, ai = (say: (user: string) => string) => ({ run: async (_m: string, i: any) => { calls.n++; return { response: say(i.messages[1].content) }; } });
   const all = async (q: string, items: any[], AI: any, wait = 2000) => { const later: Promise<unknown>[] = [], names: string[] = []; const r = await withFit(q, items, { DB: env.DB as D1Database, AI }, "", wait, (p) => later.push(p), (n) => names.push(n)); return { ...r, later, names }; };
   it("reads letters however the model spaces them, and only for numbers it was given", () => {
-    expect([...letters("0A 1: X\n2. N, 3U 4a 77A 1A", 5)]).toEqual([[0, 2], [1, 0], [2, 1], [3, 3]]);
+    expect([...letters("0 a cat A\n1: cars X\n2. N\n3 who knows U.\n4 a thing a\n77 far A\n1 again A", 5)]).toEqual([[0, 2], [1, 0], [2, 1], [3, 3]]);
   });
   it("asks once, keeps the verdicts, and asks again only about what was skipped", async () => {
-    calls.n = 0; const AI = ai((u) => [...u.matchAll(/^(\d+)\. /gm)].map((m) => +m[1]).filter((n) => n !== 3 || calls.n > 1).map((n) => `${n}${n % 2 ? "X" : "A"}`).join(" "));
+    calls.n = 0; const AI = ai((u) => [...u.matchAll(/^(\d+)\. /gm)].map((m) => +m[1]).filter((n) => n !== 3 || calls.n > 1).map((n) => `${n} thing ${n % 2 ? "X" : "A"}`).join("\n"));
     const a = await all("electric eels", found(6), AI); await Promise.all(a.later);
     expect(a.items.map((i: any) => i.fit)).toEqual([2, 0, 2, undefined, 2, 0]);
     const b = await all("Electric Eels", found(6), AI);
@@ -103,12 +103,16 @@ describe("every item is read against the interest, whoever made it", () => {
     await all("electric eels", found(6), AI); expect(calls.n).toBe(2);
   });
   it("answers in time and finishes the rest for the next visitor", async () => {
-    const AI = { run: async () => { await new Promise((r) => setTimeout(r, 120)); return { response: "0A 1A" }; } };
+    const AI = { run: async () => { await new Promise((r) => setTimeout(r, 120)); return { response: "0 eel A\n1 eel A" }; } };
     const a = await all("slow eels", found(2), AI, 10); expect(a.judging).toBe(2); expect(a.items.every((i: any) => i.fit === undefined)).toBe(true);
     await Promise.all(a.later); expect((await all("slow eels", found(2), AI)).items.every((i: any) => i.fit === 2)).toBe(true);
   });
   it("shows everything when the model is away", async () => {
     const r = await all("lost eels", found(3), { run: async () => { throw new Error("5028"); } }); expect(r.items).toHaveLength(3); expect(r.names).toContain("fit_failed");
+  });
+  it("asks the stand-in when the first model was retired", async () => {
+    const asked: string[] = [], r = await all("retired eels", found(2), { run: async (m: string) => { asked.push(m); if (asked.length === 1) throw new Error("5028"); return { response: "0 eel A\n1 car X" }; } });
+    expect(r.items.map((i: any) => i.fit)).toEqual([2, 0]); expect(new Set(asked).size).toBe(2);
   });
   it("sends no sponsor text and nothing about the reader", () => {
     const u = question("tennis", [item("yt:1", "Serve", { text: "Use code ACE for 20% off rackets" }) as any]); expect(u).toContain("Serve"); expect(u).not.toContain("ACE");
