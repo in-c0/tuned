@@ -136,6 +136,7 @@ function load(f) {
 let filter = "", wallAt = 0;
 const top = `<header class="top"><a class="mark" href="/">tuned.</a>`;
 const small = `<p class="note small"><a href="/privacy">What leaves your browser</a> · <a href="/explore">Public feeds of people and agents</a></p>`;
+const quiet = () => { try { return localStorage.getItem("tuned.today") === "no"; } catch { return false; } };
 const tile = (f) => `<button class="tile${/\S{12}/.test(f.name) ? " long" : ""}" data-open="${f.id}" style="${paint(f)};view-transition-name:f-${f.id}"><b>${esc(f.name)}</b><img class="peek" alt="" hidden><span class="n"></span></button>`;
 const newTile = `<button class="tile plain" data-new><b>New interest</b><span class="plus" aria-hidden="true">+</span></button>`;
 const inApp = () => (navigator.userAgent.match(/Instagram|TikTok|musical_ly|FBAN|FBAV|Snapchat|Threads/) || [""])[0].replace(/FBA[NV]/, "Facebook").replace("musical_ly", "TikTok");
@@ -148,7 +149,7 @@ function wall() {
   <h1 tabindex="-1">What are you curious about today?</h1>
   ${used && !store.isKept() ? keepNote() : ""}
   ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
-  ${state.feeds.length > 1 ? `<section class="today" id="today"><h2>Today, one from each</h2><div class="strip">${'<div class="mini skel"></div>'.repeat(Math.min(6, state.feeds.length))}</div></section>` : ""}
+  ${state.feeds.length > 1 && !quiet() ? `<section class="today" id="today"><h2>Today, one from each <button class="inl" data-no-today>Hide</button></h2><div class="strip">${'<div class="mini skel"></div>'.repeat(Math.min(6, state.feeds.length))}</div></section>` : ""}
   <div class="wall">${many ? newTile : ""}${state.feeds.map(tile).join("")}
   ${many ? "" : newTile}
   <button class="tile plain" data-surprise><b>Surprise me</b><span class="n">Something you never asked for</span></button></div>${small}</div>`;
@@ -255,7 +256,13 @@ async function feedView(f, focus = true) {
   if (focus) app.querySelector("h2").focus({ preventScroll: true });
   const asking = !f.channels.length && f.src.includes("youtube");
   // Finding people takes a few seconds the first time an interest is ever typed. Say so rather than look stuck.
-  if (asking) setTimeout(() => { const s = mine === token && !data && app.querySelector(".status"); if (s) s.textContent = `Still looking. You may be the first to ask for ${f.name}, so this can take 20 seconds.`; }, 5000);
+  // The sentence is understood long before everything found for it has been read. Saying so at once shows that it was, or that it was not.
+  if (asking && f.query.trim().split(/\s+/).length > 3) for (const ms of [2500, 5000, 8000]) setTimeout(async () => {
+    const on = () => mine === token && !data && !meaning(f); if (!on()) return;
+    const r = await fetch(`/api/discover/intent?q=${encodeURIComponent(f.query)}`).catch(() => null), intent = r?.ok ? (await r.json()).intent : null; if (!intent || !on()) return;
+    understand(f, intent); app.querySelector(".head h2").textContent = f.name; app.querySelector(".status").innerHTML = `Looking for ${said(f)}. Reading what has been made about it…`;
+  }, ms);
+  else if (asking) setTimeout(() => { const s = mine === token && !data && app.querySelector(".status"); if (s) s.textContent = `Still looking. You may be the first to ask for ${f.name}, so this can take 20 seconds.`; }, 5000);
   let got;
   try { got = await load(f); } catch {
     if (mine !== token) return;
@@ -706,6 +713,7 @@ document.addEventListener("click", (e) => {
   if ("tube" in s) return tubeDialog();
   if ("switch" in s) return switchDialog();
   if ("native" in s) return tube.openAs(current.yt, s.native ? `/watch?v=${s.native}` : "/");
+  if ("noToday" in s) { try { localStorage.setItem("tuned.today", "no"); } catch {} document.getElementById("today").remove(); return toast("Hidden for good on this device", () => { try { localStorage.removeItem("tuned.today"); } catch {} wall(); }); }
   if ("today" in s) { const f = byId(s.today); if (!f) return gone(); lead = [f.id, s.id]; return open(f.id); }
   if ("demo" in s) { demoAt = +s.demo; demo(); document.querySelector(`[data-demo="${demoAt}"]`)?.focus({ preventScroll: true }); return; }
   if ("demoOpen" in s) return openDemo(s.id);
