@@ -130,7 +130,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
     [item.fit === 1 ? -0.5 - 3 * (1 - d.odd / 100) : 0, ""],
     [item.fit === 2 ? 0.5 : 0, item.fit === 2 && hit <= 0.6 ? `it is about ${feed.name}` : ""],
     // Search results mention the words by definition, so for them it says little.
-    [hit * (1.4 + 1.6 * (1 - d.odd / 100)) * (item.kind === "video" ? 1 : 0.45), hit > 0.6 ? `it is about ${feed.name}` : ""],
+    [hit * (1.4 + 1.6 * (1 - d.odd / 100)) * (item.kind === "video" ? 1 : 0.45), hit > 0.6 && (item.fit === 2 || item.fit === undefined) ? `it is about ${feed.name}` : ""],
     [chosen ? 0.9 : 0, ""],
     [Math.exp(-days / 30) * 0.7, days < 4 && want("fresh") < 0.2 ? "it just came out" : ""],
     [since && (item.picked || item.at) && Date.parse(item.picked || item.at) > since ? 0.9 : 0, "it is new since you were last here"],
@@ -190,11 +190,13 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
     const recent = run.slice(-6);
     for (let i = 0; i < Math.min(pool.length, 90); i++) {
       const c = pool[i];
-      const s = c.total - [0, 0.6, 1.5, 3, 5, 7, 9][recent.filter((r) => r.item.by === c.item.by).length] - (c.item.kind === "video" ? 0 : recent.filter((r) => r.item.kind === c.item.kind).length * 0.4);
+      const s = c.total - [0, 0.6, 1.5, 3, 5, 7, 9][recent.filter((r) => r.item.by === c.item.by).length] - [0, 1.4, 3, 5, 7, 9, 9][c.item.via && !c.item.sent ? recent.filter((r) => r.item.via === c.item.via).length : 0] - (c.item.kind === "video" ? 0 : recent.filter((r) => r.item.kind === c.item.kind).length * 0.4);
       if (s > top) { top = s; best = i; }
     }
     const [x] = pool.splice(best, 1); out.push(x); run.push(x);
   }
+  // Somebody who follows a person sees at once that it worked; the rest of their picks are spread, so one person never fills a feed.
+  if (!after.length) { const i = out.findIndex((x) => x.item.via && !x.item.sent); if (i > 1) out.splice(1, 0, ...out.splice(i, 1)); }
   // The tile said something is new. One such thing is therefore in sight, whatever else the dials prefer.
   if (since && !after.length) { const i = out.findIndex((x) => Date.parse(x.item.picked || x.item.at || 0) > since); if (i > 2) out.splice(2, 0, ...out.splice(i, 1)); }
   return out;

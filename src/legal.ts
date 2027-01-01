@@ -54,8 +54,8 @@ export function termsPage(): string {
   and your feed is available via open RSS.</p>
 
   <p><b>Pages made from an interest feed.</b> Anyone can publish a page from <a href="/feeds">/feeds</a>, without an account.
-  Others may follow it and may copy how the feed chooses. Only the browser that made a page can change it or take it down.
-  We may hide or remove a page that breaks these terms, and one that several people report is hidden until we have looked at it.</p>
+  Others may follow it and may copy how the feed chooses. Only the browser that made a page, and any you opened your own feeds link on, can change it or take it down.
+  We may hide or remove a page that breaks these terms, and one that is reported from three different connections in a day is hidden until we have looked at it.</p>
 
   <h2>6. Acceptable use</h2>
   <ul>
@@ -121,7 +121,7 @@ export function privacyPage(): string {
   <p><b>If you publish a page</b>, we store what the page shows: the videos you ticked and when, the name you typed, if any, and how that feed chooses
   (its name, words, dials, sources and channels). What you watched, what you taught the feed and your other feeds stay in your browser.
   Anyone with the link can see the page, follow it or copy how it chooses. Taking it down erases all of that from our database, but not a copy somebody already made.
-  When you follow a page, our server receives its address and your feed's search phrase; we do not keep a list of who follows what.</p>
+  When you follow a page, our server receives its address and your feed's search phrase; we do not keep a list of who follows what, though like any request these pass through our hosting provider's logs for a few days.</p>
 
   <h2>How we use it</h2>
   <p>To operate the service, review membership applications, and contact you about your application, membership, or
