@@ -5,6 +5,7 @@ import * as store from "./store.js";
 import { STARTERS } from "./starters.js";
 import { TOPICS } from "./topics.js";
 import { DIRECT } from "./direct.js";
+import * as tube from "./youtube.js";
 
 const { state, edit, uid } = store;
 const app = document.getElementById("app");
@@ -53,7 +54,7 @@ function make(name, taken) {
   const s = STARTERS.find((x) => same(x.name, name));
   const said = name.trim(), known = TOPICS.find((t) => same(t, said)) || said.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
   const base = s || { name: known, color: nextColor(taken), query: said, dials: { credible: 50, fresh: 60, hard: 50, odd: 30, fun: 50 }, src: ["youtube", "podcasts"], channels: [] };
-  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 80), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, people: [], pub: null, liked: [], sent: [], log: [], made: Date.now(), last: 0 };
+  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 80), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, people: [], pub: null, yt: null, liked: [], sent: [], log: [], made: Date.now(), last: 0 };
 }
 
 // ---------- discovery ----------
@@ -112,7 +113,7 @@ function wall() {
   document.title = "Tuned — Your interests. Your algorithms.";
   if (!state.feeds.length) return welcome();
   const used = state.feeds.some((f) => f.log.length), many = state.feeds.length > 8;
-  app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : "Keep my feeds"}</button><a class="quiet" href="/">Follow people</a></nav></header>
+  app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : "Keep my feeds"}</button><button class="quiet" data-tube>YouTube channels</button><a class="quiet wide" href="/">Follow people</a></nav></header>
   <h1 tabindex="-1">What are you curious about today?</h1>
   ${used && !store.isKept() ? keepNote() : ""}
   ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
@@ -144,6 +145,7 @@ function welcome() {
   <h1 tabindex="-1">Your interests. Your algorithms.</h1>
   <p class="sub">Every interest gets a feed of its own. It learns only when you say so, never from what you watched.</p>
   <form class="type"><input name="n" maxlength="60" list="topics" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="Try carburetors" aria-label="Type an interest"><button class="big">Add</button></form>${suggestions}
+  <p class="note">Already switching between YouTube channels to keep them apart? <button data-tube>Bring them here</button></p>
   <div class="wall" id="picks"></div>
   <div class="dock"><button class="big" id="go" disabled></button></div></div>`;
   const go = document.getElementById("go"), grid = document.getElementById("picks"), form = app.querySelector("form");
@@ -172,11 +174,11 @@ const others = () => state.feeds.filter((x) => x !== current).sort((a, b) => b.l
 async function feedView(f, focus = true) {
   current = f; data = null; playing = null; shown = PAGE; since = f.last; const mine = ++token;
   document.title = `${f.name} — Tuned`;
-  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.temp ? "" : `<button class="round" data-publish ${publishable(f) ? "" : "hidden"}>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
+  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.yt ? `<button class="round" data-native aria-label="Open YouTube as ${esc(f.yt.name)}">YouTube ↗</button>` : !f.temp && (tube.youtube().connected || state.feeds.some((x) => x.yt)) ? `<button class="round" data-tube>Link YouTube</button>` : ""}${f.temp ? "" : `<button class="round" data-publish ${publishable(f) ? "" : "hidden"}>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
   <h2 tabindex="-1">${esc(f.name)}</h2><div class="kinds" role="group" aria-label="Show">${KINDS.filter(([k]) => k !== "seen" || !f.temp).map(([k, n]) => `<button class="round" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join("")}</div></section>
   <p class="status" role="status">${f.channels.length || !f.src.includes("youtube") ? "" : `Finding people who make videos about ${esc(f.name)}…`}</p>
   <div id="ask"></div><div class="list" id="list" aria-busy="true">${'<div class="skel"></div>'.repeat(6)}</div><div class="list" id="seen" hidden></div><div id="foot"></div></div>
-  ${f.temp ? "" : `<nav class="zap" aria-label="Switch interest">${state.feeds.map((x) => `<button data-open="${x.id}" style="${paint(x)}" aria-current="${x === f}">${esc(x.name)}</button>`).join("")}</nav>`}`;
+  ${f.temp ? "" : `<nav class="zap" aria-label="Switch interest">${state.feeds.length > 5 ? `<button class="all" data-switch aria-label="Find an interest" title="Press /">Find</button>` : ""}${state.feeds.map((x) => `<button data-open="${x.id}" style="${paint(x)}" aria-current="${x === f}">${esc(x.name)}</button>`).join("")}</nav>`}`;
   const z = app.querySelector(".zap [aria-current=true]"); if (z) z.parentElement.scrollLeft = z.offsetLeft - (z.parentElement.clientWidth - z.offsetWidth) / 2;
   if (focus) app.querySelector("h2").focus({ preventScroll: true });
   const asking = !f.channels.length && f.src.includes("youtube");
@@ -259,7 +261,7 @@ function face(i) {
 function card({ item: i, why }) {
   const t = esc(i.title), liked = (current.lessons || []).some((l) => l.d > 0 && !l.x && l.k.startsWith(`${i.id}|`)), canSend = current.temp ? state.feeds.length : state.feeds.length > 1;
   return `<article class="item" data-id="${esc(i.id)}">${face(i)}<p class="by">${meta(i)}</p>${why.length ? `<p class="why">${esc(why.join(", and "))}</p>` : ""}
-  <div class="acts">${canSend ? `<button class="act send" data-send aria-label="Send to another feed: ${t}">Send to…</button>` : ""}<button class="act${liked ? " on" : ""}" data-up aria-pressed="${liked}" aria-label="More like this: ${t}">More</button><button class="act" data-down aria-label="Not here: ${t}">Not here</button><button class="act" data-known aria-label="I know this one: ${t}">Known</button></div></article>`;
+  <div class="acts">${canSend ? `<button class="act send" data-send aria-label="Send to another feed: ${t}">Send to…</button>` : ""}<button class="act${liked ? " on" : ""}" data-up aria-pressed="${liked}" aria-label="More like this: ${t}">More</button><button class="act" data-down aria-label="Not here: ${t}">Not here</button><button class="act" data-known aria-label="I know this one: ${t}">Known</button>${current.yt && i.kind === "video" ? `<button class="act" data-native="${esc(i.id.slice(3))}" aria-label="Watch on YouTube as ${esc(current.yt.name)}: ${t}">As ${esc(current.yt.name)} ↗</button>` : ""}</div></article>`;
 }
 function drawSeen(f, box) {
   const once = new Set(), rows = f.log.filter((l) => !once.has(l.item.id) && once.add(l.item.id));
@@ -501,6 +503,79 @@ async function restoreDialog(secret) {
   d.querySelector("[data-restore]").onclick = () => { store.adopt(secret, found); d.close(); wall(); toast(`${state.feeds.length} feeds are here`); };
 }
 
+// ---------- YouTube channels somebody already has ----------
+const typedChannel = (name) => ({ key: "", name, handle: "" });
+const bind = (f, yt) => { const ok = edit(f, () => { f.yt = yt; }); tube.tellInterests(state.feeds); return ok; };
+function tubeDialog() {
+  const d = dialog("Your YouTube channels", `<div data-body></div>`); d.dataset.tubeDialog = "";
+  const body = d.querySelector("[data-body]");
+  const owners = (c) => state.feeds.filter((f) => f.yt && (c.key ? f.yt.key === c.key : !f.yt.key && same(f.yt.name, c.name)));
+  const row = (c, i, lost) => `<li class="chan" data-i="${i}">${c.photo ? `<img src="${esc(c.photo)}" alt="" referrerpolicy="no-referrer">` : `<i aria-hidden="true"></i>`}<div><b>${esc(c.name)}</b><small>${esc([c.handle, lost ? "Not signed in here" : c.active ? "On now" : ""].filter(Boolean).join(" · "))}</small></div><button class="line" data-go>Open ↗</button>
+    <div class="chips">${owners(c).map((f) => `<button class="chip" data-unbind="${f.id}" style="${paint(f)}" aria-pressed="true" aria-label="Take ${esc(c.name)} away from ${esc(f.name)}">${esc(f.name)} <span aria-hidden="true">×</span></button>`).join("")}<select data-bind aria-label="Feed for ${esc(c.name)}"><option value="">${owners(c).length ? "Also for…" : "Which interest is it for?"}</option><option value="new">New feed: ${esc(c.name)}</option>${state.feeds.filter((f) => !owners(c).includes(f)).map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select></div></li>`;
+  let rows = [];
+  d.redraw = () => {
+    const t = tube.youtube(), groups = new Map(); rows = [];
+    const list = (cs, lost) => `<ul class="chans">${cs.map((c) => row(c, rows.push(c) - 1, lost)).join("")}</ul>`;
+    for (const c of t.channels) groups.set(c.group, [...(groups.get(c.group) || []), c]);
+    const named = []; for (const f of state.feeds) if (f.yt && !tube.here(f.yt) && !named.some((c) => c.key === f.yt.key && same(c.name, f.yt.name))) named.push(f.yt);
+    const byHand = `<form class="row" data-name><input name="n" maxlength="80" required placeholder="A channel’s name, as on YouTube" aria-label="Channel name"><button class="line">Add</button></form>`;
+    body.innerHTML = !t.version
+      ? `<p class="lead">Say which channel is for which interest. Its videos then open on YouTube in that channel, with the recommendations you trained there.</p>${named.length ? list(named) : ""}${byHand}<p class="lead" style="margin-top:8px">YouTube asks you to pick the channel, then goes straight to the video.</p>
+        <div class="sec"><h4>Skip the picking</h4><p class="lead">The Tuned extension finds your channels and switches for you. On YouTube, “Watch in…” appears on the video you point at. ${matchMedia("(pointer:coarse)").matches ? "It needs Chrome on a computer: open this page there.</p></div>" : `It is for Chrome on a computer.</p>
+        <a class="big" href="/feeds-app/tuned-for-youtube.zip" download>Download the test version</a><ol class="steps"><li>Unzip it.</li><li>Open <b>chrome://extensions</b> and turn on Developer mode.</li><li>Press Load unpacked and choose the folder.</li><li>Reload this page.</li></ol>
+        <p class="lead">This is an early version. When a switch does not work, it stops the video and says so. It runs on youtube.com and this page only, does not read your cookies or password, and sends nothing to us.</p></div>`}`
+      : !t.connected
+        ? `<p class="lead">The extension is here. It opens YouTube for a moment, reads the names of the channels you are signed in to, and comes back. The names stay in this browser.</p><button class="big" data-connect>Show my channels</button>`
+        : `${t.signedOut ? `<p class="err" role="alert">YouTube showed no channels. Sign in there, then check again.</p>` : !t.channels.length ? `<p class="lead" role="status">Waiting for YouTube…</p>` : ""}${[...groups.values()].map((cs) => `<div class="sec"><h4>${esc(cs[0].account || "Google account")}</h4>${list(cs)}</div>`).join("")}
+          ${named.length ? `<div class="sec"><h4>Not found here</h4>${list(named, true)}</div>` : ""}
+          <div class="sec"><div class="row"><button class="line" data-connect>Check again</button><a class="line" href="https://accounts.google.com/AddSession?service=youtube&continue=https%3A%2F%2Fwww.youtube.com%2F" target="_blank" rel="noopener noreferrer">Add a Google account</a><button class="line bad" data-disconnect>Disconnect</button></div><p class="lead" style="margin-top:10px">Disconnecting changes nothing on YouTube, and your feeds stay.</p></div>`;
+  };
+  d.redraw();
+  const pick = (e) => rows[+e.target.closest("[data-i]")?.dataset.i];
+  const give = (c, v) => { const yt = { key: c.key, name: c.name, handle: c.handle || "" }; if (v === "new") { const old = state.feeds.find((f) => same(f.name, c.name)), f = old || make(c.name); if (!old) store.add(f); warnIfBlocked(); bind(f, yt); } else if (byId(v)) bind(byId(v), yt); reached("channel_bound"); d.redraw(); };
+  d.addEventListener("change", (e) => { if ("bind" in e.target.dataset && e.target.value) { const i = e.target.closest("[data-i]").dataset.i; give(pick(e), e.target.value); body.querySelector(`[data-i="${i}"] select`)?.focus(); } });
+  d.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
+    if ("go" in b.dataset) tube.openAs(pick(e), "/");
+    if (b.dataset.unbind) { bind(byId(b.dataset.unbind), null); d.redraw(); }
+    if ("connect" in b.dataset) tube.connect();
+    if ("disconnect" in b.dataset) tube.disconnect(); });
+  d.addEventListener("submit", (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; give(typedChannel(n), (state.feeds.find((f) => same(f.name, n)) || { id: "new" }).id); });
+  d.addEventListener("close", () => { if (/^#w=/.test(location.hash)) return; if (!current) { if (!picks.length) wall(); } else if (!current.temp) feedView(current, false); });
+}
+/** Any of a hundred feeds in two presses: the ones used last come first. */
+function switchDialog() {
+  const d = dialog("Go to", `<input class="find" type="search" autofocus placeholder="Find one of ${state.feeds.length}" aria-label="Find an interest"><div class="targets">${[...state.feeds].sort((a, b) => b.last - a.last).filter((f) => f !== current).map((f) => `<button data-to="${f.id}" style="${paint(f)}"><span>${esc(f.name)}${f.yt ? `<small>YouTube: ${esc(f.yt.name)}</small>` : ""}</span></button>`).join("")}</div><div class="sec"><button class="line" data-channels>YouTube channels</button></div>`);
+  d.querySelector("[data-channels]").onclick = () => { d.close(); tubeDialog(); };
+  const fi = d.querySelector(".find"), all = [...d.querySelectorAll("[data-to]")], to = (b) => { d.close(); open(b.dataset.to); };
+  fi.oninput = () => all.forEach((b) => { b.hidden = !b.textContent.toLowerCase().includes(fi.value.toLowerCase()); });
+  fi.onkeydown = (e) => { if (e.key === "Enter") { const b = all.find((x) => !x.hidden); if (b) to(b); } };
+  all.forEach((b) => { b.onclick = () => to(b); });
+}
+/** One video on its own, for something that belongs to no feed. Opening it teaches nothing, and the address
+ *  by itself changes nothing: only pressing a feed puts the video there. */
+async function watchView(id) {
+  document.title = "Watching privately — Tuned";
+  app.innerHTML = `<div class="wrap"><section class="head alone"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button></div><h2 tabindex="-1">Watching privately</h2><p>None of your feeds learn from this unless you save it. YouTube says this player does not influence what it recommends to you.</p></section>
+  <div class="solo"><div class="shot"><iframe src="https://www.youtube-nocookie.com/embed/${id}?rel=0&playsinline=1" title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+  <div><h3 class="t" data-title>&nbsp;</h3><p class="by"></p><div class="sec"><h4>Save it to</h4><div class="targets"></div><form class="row" style="margin-top:10px"><input name="n" maxlength="60" required placeholder="A new interest" aria-label="A new feed for it"><button class="line">New feed</button></form></div><div class="sec" data-as hidden></div></div></div></div>`;
+  app.querySelector("h2").focus({ preventScroll: true }); scrollTo(0, 0);
+  const item = { id: `yt:${id}`, kind: "video", source: "YouTube", title: "", url: `https://www.youtube.com/watch?v=${id}`, by: "", text: "", thumb: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`, at: "", score: 0, seconds: 0 };
+  const save = (f) => {
+    if (!edit(f, () => { const now = Date.now(); release(f, item.id, now); f.log = f.log.filter((l) => l.item.id !== item.id); f.sent = [{ ...item, sent: "YouTube", sentAt: now + 1 }, ...f.sent.filter((x) => x.id !== item.id)].slice(0, 50); learn(f, item, 1); })) return gone();
+    reached("steered"); draw(); toast(`First in ${f.name} now`, () => { edit(f, () => { unlearn(f, item, 1); f.sent = f.sent.filter((x) => x.id !== item.id); release(f, item.id, Date.now() + 2); }); draw(); });
+  };
+  const box = app.querySelector(".targets"), form = app.querySelector("form"), as = app.querySelector("[data-as]");
+  const draw = () => { if (!box.isConnected) return; box.innerHTML = [...state.feeds].sort((a, b) => b.last - a.last).map((f) => { const has = f.sent.some((x) => x.id === item.id); return `<button data-save="${f.id}" style="${paint(f)}" ${has || !item.title ? "disabled" : ""}><span>${esc(f.name)}${has ? "<small>Saved</small>" : ""}</span></button>`; }).join(""); box.hidden = !state.feeds.length; form.querySelector("button").disabled = !item.title; };
+  as.redraw = () => { const cs = tube.youtube().channels; as.hidden = !cs.length; as.innerHTML = `<h4>Or watch it on YouTube as</h4><div class="chips">${cs.map((c, i) => `<button class="chip" data-c="${i}">${esc(state.feeds.find((f) => f.yt?.key === c.key)?.name || c.name)} ↗</button>`).join("")}</div>`; };
+  box.onclick = (e) => { const f = byId(e.target.closest("[data-save]")?.dataset.save); if (f) save(f); };
+  as.onclick = (e) => { const c = tube.youtube().channels[e.target.closest("[data-c]")?.dataset.c]; if (c) tube.openAs(c, `/watch?v=${id}`); };
+  form.onsubmit = (e) => { e.preventDefault(); const n = form.n.value.trim(); if (!n || !item.title) return; let f = state.feeds.find((x) => same(x.name, n)); if (!f) { f = typed(make(n)); store.add(f); warnIfBlocked(); } form.reset(); save(f); };
+  draw(); as.redraw();
+  try { const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(item.url)}`); if (!r.ok) throw 0; const j = await r.json(); item.title = String(j.title).slice(0, 400); item.by = String(j.author_name || "").slice(0, 200); } catch { item.title = ""; }
+  const t = app.querySelector("[data-title]"); if (!t || !box.isConnected) return;
+  t.textContent = item.title || "YouTube does not describe this video, so it cannot be saved."; app.querySelector(".by").textContent = item.by; draw();
+}
+
 // ---------- events ----------
 document.addEventListener("click", (e) => {
   const b = e.target.closest("button,a"); if (!b || b.closest("dialog,#toast")) return; const s = b.dataset;
@@ -508,6 +583,9 @@ document.addEventListener("click", (e) => {
   if ("home" in s) { location.hash = ""; return; }
   if ("new" in s) return newDialog();
   if ("keep" in s) return keepDialog();
+  if ("tube" in s) return tubeDialog();
+  if ("switch" in s) return switchDialog();
+  if ("native" in s) return tube.openAs(current.yt, s.native ? `/watch?v=${s.native}` : "/");
   if ("publish" in s) return publishDialog(current);
   if ("algo" in s) return current.temp ? keepTemp() : algoDialog(current);
   if ("retry" in s) return feedView(current);
@@ -551,6 +629,7 @@ document.addEventListener("submit", async (e) => {
   try { const name = await addChannel(draft, u); toast(`Added ${name}`); edit(f, () => { f.channels = draft.channels; f.src = draft.src; }); feedView(f); } catch (x) { er.textContent = x.message; }
 });
 document.addEventListener("keydown", (e) => {
+  if (e.key === "/" && state.feeds.length > 1 && !e.target.matches("input,textarea,select") && !document.querySelector("dialog[open]")) { e.preventDefault(); return switchDialog(); }
   if (e.target.matches("input,textarea") || document.querySelector("dialog[open]") || !current || current.temp || !/^#f=/.test(location.hash)) return;
   if (e.key.toLowerCase() === "u" && !e.metaKey && !e.ctrlKey && !e.altKey) return void document.querySelector("#toast.on [data-undo]")?.click();
   if (playing) return e.key === "Escape" ? void (location.hash = "") : undefined;
@@ -563,6 +642,7 @@ function route() {
   document.querySelectorAll("dialog").forEach((d) => d.close());
   const toWall = () => { const from = current; current = null; playing = null; token++; wall(); return from; };
   if (h.startsWith("#a=") || h.startsWith("#k=")) { history.replaceState(0, "", "/feeds"); toWall(); return h[1] === "a" ? importDialog(h.slice(3)) : restoreDialog(h.slice(3)); }
+  const w = h.match(/^#w=([\w-]{11})$/)?.[1]; if (w) { current = null; playing = null; token++; return void watchView(w); }
   const f = h.startsWith("#f=") && byId(h.slice(3));
   morph(() => {
     if (f) { if (current !== f) kind = "all"; feedView(f); scrollTo(0, 0); return; }
@@ -573,13 +653,14 @@ function route() {
 addEventListener("hashchange", route); addEventListener("popstate", () => { if (!location.hash && current?.temp) route(); });
 /** Another tab or device changed something. Never redraw under somebody's finger: a feed on screen keeps
  *  its cards and simply knows more; the wall, where nothing is half done, is drawn again. */
-function refreshed() { if (current && !current.temp && !state.feeds.includes(current)) return gone(); if (!current && !document.querySelector("dialog[open]") && !picks.length) wall(); }
+function refreshed() { if (/^#w=/.test(location.hash)) return; if (current && !current.temp && !state.feeds.includes(current)) return gone(); if (!current && !document.querySelector("dialog[open]") && !picks.length) wall(); }
 addEventListener("storage", (e) => { if (e.key === store.KEY) { store.pull(); refreshed(); } });
 store.whenDeleted(() => { toast("The online copy was deleted. Your feeds stay in this browser.", null, 9000); if (!current && !document.querySelector("dialog[open]")) wall(); });
 const meet = () => store.sync().then((changed) => changed && refreshed()).catch(() => {});
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { meet(); countReturn(); } else if (store.isKept()) store.push().catch(() => {}); });
 
 arrived(); route(); takeAlong(); meet();
+tube.whenKnown(() => { tube.tellInterests(state.feeds); document.querySelector("dialog[data-tube-dialog]")?.redraw(); document.querySelector("[data-as]")?.redraw(); });
 if (state.feeds.length) navigator.storage?.persist?.().catch(() => {});
 /** A phone keeps a tab for days, so coming back is noticed whenever the page comes to the front. */
 function countReturn() {
