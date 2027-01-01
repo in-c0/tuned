@@ -13,8 +13,8 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const LOCAL = process.env.TUNED_URL || "http://localhost:8787", SHOTS = process.argv[2];
 const EXT = fileURLToPath(new URL("../extension", import.meta.url));
 const V1 = "aaaaaaaaaaa", V2 = "bbbbbbbbbbb";
-const yt = { active: "111", deaf: false, signedOut: false, plays: [], switches: 0 };
-const ACCOUNTS = [["sam@example.com", [["111", "Sam Lee", "@samlee"], ["222", "qubits at night", "@qubitsatnight"], ["333", "rooms i like", "@roomsilike"]]], ["sam.work@example.com", [["444", "Sam L", "@saml-work"]]]];
+const yt = { active: "111", deaf: false, lands: "", reads: 0, switches: 0 };
+const ACCOUNTS = [["sam@example.com", [["111", "Sam Lee", "@samlee"], ["222", "qubits at night", "@qubitsatnight"], ["333", "rooms i like", "@roomsilike"]]], ["sam.work@example.com", [["444", "Sam Lee", "@saml-work"]]]];
 const list = () => `)]}'\n${JSON.stringify({ data: { actions: [{ getMultiPageMenuAction: { menu: { multiPageMenuRenderer: { sections: ACCOUNTS.map(([email, cs], u) => ({ accountSectionListRenderer: { header: { googleAccountHeaderRenderer: { name: { simpleText: "Sam" }, email: { simpleText: email } } }, contents: [{ accountItemSectionRenderer: { contents: cs.map(([id, name, handle]) => ({ accountItem: { accountName: { simpleText: name }, channelHandle: { simpleText: handle }, isSelected: yt.active === id, accountPhoto: { thumbnails: [] }, serviceEndpoint: { selectActiveIdentityEndpoint: { supportedTokens: [...(id === "222" || id === "333" ? [{ pageIdToken: { pageId: id } }] : []), { datasyncIdToken: { datasyncIdToken: `${id}||` } }, { accountSigninToken: { signinUrl: `/signin?authuser=${u}&pageid=${id}&next=%2F` } }] } } } })) } }] } })) } } } }] } })}`;
 const page = (path) => `<!doctype html><title>YouTube stand-in</title><body style="font:16px sans-serif;margin:0;background:#fff"><h1 style="padding:16px">Stand-in, signed in as ${yt.active}</h1><div style="display:flex;gap:16px;padding:16px">${[V1, V2].map((v) => `<a id="t-${v}" href="/watch?v=${v}" style="display:block;width:320px;height:180px;background:#cdd"><img alt="" width="320" height="180" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></a>`).join("")}</div>
 ${path.startsWith("/watch") ? `<canvas hidden></canvas><video muted width="320"></video><script>const c=document.querySelector("canvas"),x=c.getContext("2d");setInterval(()=>x.fillRect(Math.random()*99,0,9,9),40);const v=document.querySelector("video");v.srcObject=c.captureStream(25);v.play().catch(()=>{})</script>` : ""}`;
@@ -25,9 +25,9 @@ const errors = []; ctx.on("page", (p) => p.on("pageerror", (e) => errors.push(St
 await ctx.route(/^https:\/\/www\.youtube\.com\//, (r) => {
   const u = new URL(r.request().url()), html = (body) => r.fulfill({ status: 200, contentType: "text/html", headers: { "content-security-policy": "require-trusted-types-for 'script'" }, body });
   if (u.pathname === "/robots.txt") return r.fulfill({ contentType: "text/plain", body: "User-agent: *" });
-  if (u.pathname === "/getAccountSwitcherEndpoint") return yt.signedOut ? r.fulfill({ status: 401, body: "" }) : r.fulfill({ contentType: "application/json", body: list() });
+  if (u.pathname === "/getAccountSwitcherEndpoint") { yt.reads++; return r.fulfill({ contentType: "application/json", body: list() }); }
   if (u.pathname === "/oembed") return r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ title: "A quiet room with one good lamp", author_name: "Someone" }) });
-  if (u.pathname === "/signin") { yt.switches++; if (!yt.deaf) yt.active = u.searchParams.get("pageid"); return html(`<meta http-equiv="refresh" content="0;url=${u.searchParams.get("next").replace(/"/g, "")}">`); }
+  if (u.pathname === "/signin") { yt.switches++; if (!yt.deaf) yt.active = u.searchParams.get("pageid"); return html(`<meta http-equiv="refresh" content="0;url=${(yt.lands || u.searchParams.get("next")).replace(/"/g, "")}">`); }
   return html(page(u.pathname));
 });
 await ctx.route(/^https:\/\/justtuned\.com\//, async (r) => { const u = new URL(r.request().url()); const a = await fetch(LOCAL + u.pathname + u.search, { method: r.request().method(), body: r.request().postData() || undefined, headers: { "content-type": r.request().headers()["content-type"] || "text/plain" } }); await r.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }); });
@@ -42,6 +42,9 @@ const playing = (p) => p.evaluate(() => { const v = document.querySelector("vide
 const until = async (fn, what) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail(what); };
 
 const t = await ctx.newPage();
+await step("before anybody presses anything, the extension does nothing on YouTube", async () => {
+  await t.goto("https://www.youtube.com/"); await t.waitForTimeout(400); assert.equal(yt.reads, 0);
+});
 await step("somebody with channels starts from the first screen and sees all four, by account", async () => {
   await t.goto("https://justtuned.com/feeds"); await shot(t, "1-first");
   await t.getByRole("button", { name: "Bring them here" }).click(); await shot(t, "2-connect");
@@ -50,6 +53,12 @@ await step("somebody with channels starts from the first screen and sees all fou
   await t.locator(".chan").nth(3).waitFor();
   await until(() => ctx.pages().length <= 2, "the YouTube tab did not close by itself");
   assert.match(await t.locator("dialog").innerText(), /sa…m@example\.com[^]*sa…k@example\.com/); assert.doesNotMatch(await t.locator("dialog").innerHTML(), /sam@|signin|222/);
+});
+await step("two channels of one name get a feed each", async () => {
+  for (const n of [0, 3]) await t.locator(".chan").nth(n).locator("select").selectOption("new");
+  assert.equal(await t.locator(".chan .chip").count(), 2); assert.equal(new Set(await t.locator(".chan .chip").allInnerTexts()).size, 2);
+  await t.evaluate(() => { const s = JSON.parse(localStorage.getItem("tuned.feeds.v1")); for (const f of s.feeds) s.gone[f.id] = Date.now(); s.feeds = []; localStorage.setItem("tuned.feeds.v1", JSON.stringify(s)); });
+  await t.reload(); await t.getByRole("button", { name: /Bring them here/ }).click(); await t.locator(".chan").nth(3).waitFor();
 });
 await step("each channel gets an interest", async () => {
   for (const n of [1, 2]) await t.locator(".chan").nth(n).locator("select").selectOption("new");
@@ -75,15 +84,24 @@ await step("a switch YouTube did not make is noticed, and nothing plays", async 
   yt.deaf = true; await y.waitForTimeout(300);
   const b = await y.locator(`#t-${V1}`).boundingBox(); await y.mouse.move(b.x + 150, b.y + 90); await y.waitForTimeout(150); await y.mouse.click(b.x + 40, b.y + 26);
   await y.waitForTimeout(150); await y.keyboard.press("ArrowDown"); await y.keyboard.press("Enter");
-  await y.waitForURL(`**/watch?v=${V1}`); await y.waitForTimeout(900); await shot(y, "8-not-switched"); assert.equal(await playing(y), false, "the video played in the wrong channel"); yt.deaf = false;
+  await y.waitForTimeout(1200); assert.equal(new URL(y.url()).pathname, "/robots.txt", "the video was opened in the wrong channel"); await shot(y, "8-not-switched"); yt.deaf = false;
+});
+await step("when YouTube ends the switch somewhere else, the chosen video still opens", async () => {
+  yt.lands = "/"; await y.goto("https://www.youtube.com/"); await y.waitForTimeout(400); const b = await y.locator(`#t-${V1}`).boundingBox(); await y.mouse.move(b.x + 150, b.y + 90); await y.waitForTimeout(150); await y.mouse.click(b.x + 40, b.y + 26);
+  await y.waitForTimeout(150); await y.keyboard.press("ArrowDown"); await y.keyboard.press("Enter"); await y.waitForURL(`**/watch?v=${V1}`); await title(y, /as 333/); yt.lands = ""; yt.active = "222";
 });
 await step("another website cannot make YouTube switch", async () => {
   const n = yt.switches; await y.goto("https://www.youtube.com/robots.txt#tuned=11111111-1111-1111-1111-111111111111"); await y.waitForTimeout(500); assert.equal(yt.switches, n);
 });
-await step("a tab opened in another channel says so", async () => {
-  await y.goto("https://www.youtube.com/"); await y.waitForTimeout(400);
+await step("a tab opened in another channel says so, and starts nothing by itself", async () => {
+  await y.goto(`https://www.youtube.com/watch?v=${V1}`); await y.waitForTimeout(400); await until(() => playing(y), "the video never started");
   const z = await ctx.newPage(); yt.active = "333"; await z.goto("https://www.youtube.com/"); await z.waitForTimeout(500); await z.close(); await y.bringToFront(); await y.waitForTimeout(200); await shot(y, "9-moved");
-  await y.mouse.click(120, 860 - 38); await title(y, /as 222/); assert.equal(yt.active, "222");
+  await y.evaluate(() => { const v = document.querySelector("video"); v.pause(); v.play().catch(() => {}); }); await y.waitForTimeout(300); assert.equal(await playing(y), false, "a new video started in the other channel"); await shot(y, "9b-asked");
+  await y.keyboard.press("Enter"); await until(async () => yt.active === "222" && await playing(y).catch(() => false), "it did not switch back and go on"); await title(y, /as 222/);
+});
+await step("choosing the channel YouTube is already on reloads a page that was opened in another", async () => {
+  const z = await ctx.newPage(); yt.active = "333"; await z.goto("https://www.youtube.com/"); await z.waitForTimeout(400); await z.close(); await y.bringToFront();
+  await y.keyboard.press("Alt+w"); await y.waitForTimeout(150); await y.keyboard.press("ArrowDown"); await y.keyboard.press("Enter"); await title(y, /as 333/);
 });
 await step("watching privately changes no feed; saving changes only the one chosen", async () => {
   const before = await t.evaluate(() => localStorage.getItem("tuned.feeds.v1")), w = await ctx.newPage();
@@ -102,5 +120,6 @@ await step("a hundred interests: any of them in two presses", async () => {
 await step("Disconnect forgets the channels and keeps the feeds", async () => {
   await t.goto("https://justtuned.com/feeds"); await t.getByRole("button", { name: "YouTube channels" }).click(); await t.getByRole("button", { name: "Disconnect" }).click();
   await t.getByRole("button", { name: "Show my channels" }).waitFor(); assert.equal(await t.evaluate(() => JSON.parse(localStorage.getItem("tuned.feeds.v1")).feeds.length), 102);
+  const n = yt.reads; await y.goto("https://www.youtube.com/"); await y.waitForTimeout(400); assert.equal(yt.reads, n, "it went on reading after Disconnect");
 });
 assert.deepEqual(errors, []); await ctx.close(); console.log("PASS, against a stand-in for YouTube");

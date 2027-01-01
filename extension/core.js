@@ -40,13 +40,16 @@
     if (u.origin !== YT || /^\/(signin|logout|redirect|channel_switcher|robots\.txt|oops)/.test(u.pathname)) return null;
     return u.pathname + u.search;
   }
-  /** YouTube's own address for becoming this channel, ending at `next`. */
-  function door(go, next) {
-    const u = new URL(go, YT), p = place(next);
-    if (u.origin !== YT || u.pathname !== "/signin" || !p) return null;
-    u.searchParams.set("next", p); return u.href;
+  /** YouTube's own address for becoming this channel. It ends at robots.txt, where nothing can play, so the
+   *  channel is checked before the video is opened. */
+  function door(go) {
+    const u = new URL(go, YT);
+    if (u.origin !== YT || u.pathname !== "/signin") return null;
+    u.searchParams.set("next", "/robots.txt"); return u.href;
   }
+  /** The channel YouTube says is on. When it marks none, or several, that is not known. */
+  const activeOf = (list) => { const on = list.filter((c) => c.active); return on.length === 1 ? on[0] : null; };
   const videoOf = (href) => { let u; try { u = new URL(href, YT); } catch { return null; } const v = u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/shorts\/([^/]+)/)?.[1]; return u.origin === YT && /^[\w-]{11}$/.test(v || "") ? v : null; };
   const picker = (next) => `${YT}/channel_switcher?next=${encodeURIComponent(place(next) || "/")}`;
-  globalThis.TunedCore = { parse, named, shared, place, door, videoOf, picker };
+  globalThis.TunedCore = { parse, named, shared, place, door, activeOf, videoOf, picker };
 })();

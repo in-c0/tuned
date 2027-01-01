@@ -1,10 +1,11 @@
 // On YouTube: says which channel is watching, and opens a video in the channel it belongs to.
-// YouTube has one active channel per browser profile. So before anything plays after a switch, this asks
-// YouTube which channel is active, and keeps the video paused until the answer is the channel that was chosen.
+// YouTube has one active channel per browser profile. So after a switch this asks YouTube which channel is
+// on before it opens the video, and when another tab switches, this tab starts nothing new until asked.
+// It does nothing at all before "Show my channels" was pressed on Tuned.
 (() => {
   // YouTube's own pages on the way through a switch. What to check on arrival is left for the page after them.
   if (window.top !== window || location.pathname === "/signin") return;
-  const { parse, named, shared, place, door, videoOf, picker } = TunedCore;
+  const { parse, named, shared, place, door, activeOf, videoOf, picker } = TunedCore;
   const keep = chrome.storage.local, SWITCH = "tuned.switch", BACK = "tuned.back";
   const note = (k, v) => { try { v ? sessionStorage.setItem(k, JSON.stringify(v)) : sessionStorage.removeItem(k); } catch { /* lasts for this page */ } };
   const noted = (k) => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } };
@@ -14,37 +15,43 @@
   let arriving = noted(SWITCH); note(SWITCH, null);
   if (arriving && Date.now() - arriving.at > 300_000) arriving = null;
   let holding = !!arriving;
-  const held = new Set();
-  const hold = (e) => { if (holding && e.target instanceof HTMLMediaElement) { e.target.pause(); held.add(e.target); } };
+  const held = new Set(), PREVIEW = "ytd-video-preview,#video-preview,#inline-preview-player";
+  const pause = (v) => { if (!v.paused) { v.pause(); held.add(v); } };
+  const hold = (e) => { if (!holding || !(e.target instanceof HTMLMediaElement)) return; e.target.pause(); held.add(e.target); if (moved && !e.target.closest(PREVIEW)) ask(); };
+  const stop = () => { holding = true; document.querySelectorAll("video,audio").forEach(pause); };
   document.addEventListener("play", hold, true); document.addEventListener("playing", hold, true);
   function release(play = true) { holding = false; if (play) for (const v of held) v.play().catch(() => {}); held.clear(); }
 
   // ---------- channels ----------
-  let channels = [], interests = [], mine = null;
+  let channels = [], interests = [], mine = null, moved = null, lost = false;
   /** Ask YouTube now. Names only are kept; the addresses for switching are asked for again every time. */
   async function read() {
-    const r = await fetch("/getAccountSwitcherEndpoint", { credentials: "same-origin", headers: { accept: "application/json" } });
+    const r = await fetch("/getAccountSwitcherEndpoint", { credentials: "same-origin", signal: AbortSignal.timeout(8000), headers: { accept: "application/json" } });
     if (!r.ok) throw new Error(String(r.status));
     const list = await named(parse(await r.text()));
     if (!list.length) throw new Error("no channels");
+    if (!(await keep.get("connected")).connected) throw new Error("disconnected");
     channels = list;
-    await keep.set({ channels: list.map(shared), readAt: Date.now(), active: list.find((c) => c.active)?.key || "", signedOut: false });
+    await keep.set({ channels: list.map(shared), readAt: Date.now(), active: activeOf(list)?.key || "", signedOut: false });
     return list;
   }
-  const activeOf = (list) => list.find((c) => c.active);
   const feedsOf = (key) => interests.filter((i) => i.key === key);
   const label = (c) => feedsOf(c.key).map((i) => i.name).join(", ") || c.name;
   const color = (c) => feedsOf(c.key)[0]?.color || "#17150F";
 
   async function go(key, next, name) {
     const to = place(next); if (!to) return;
-    cover(`Switching to ${name}…`);
+    stop(); cover(`Switching to ${name}…`);
     let list; try { list = await read(); } catch { return stuck("YouTube did not say which channels you are signed in to.", to); }
     const c = list.find((x) => x.key === key), now = activeOf(list);
     if (!c) return stuck(`${name} is not among the channels signed in here.`, to);
     if (now && now.key !== key) note(BACK, { key: now.key, name: label(now), url: place(here()) || "/" });
-    if (c.active) { if (to === here()) { cover(null); return paint(); } return location.assign(to); }
-    const url = door(c.go, to); if (!url) return stuck("YouTube changed how switching works.", to);
+    if (now?.key === key) {
+      if (to !== here()) return location.assign(to);
+      if (mine?.key !== key) return location.reload(); // opened in another channel: everything on it is that one's
+      cover(null); moved = null; release(); return paint();
+    }
+    const url = door(c.go); if (!url) return stuck("YouTube changed how switching works.", to);
     note(SWITCH, { key, name, next: to, at: Date.now() });
     location.assign(url);
   }
@@ -88,7 +95,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   }
   const act = (name, fn, kind = "line") => h("button", { className: kind, onclick: fn }, name);
   /** Something did not work. Nothing plays, and the way YouTube itself offers is one press away. */
-  function stuck(why, next) { cover("Not switched", [why, "Nothing is playing."], [act("Choose on YouTube", () => location.assign(picker(next)), "big"), act("Stay here", () => { cover(null); release(false); })]); }
+  function stuck(why, next) { cover("Not switched", [why, "Nothing is playing."], [act("Choose on YouTube", () => location.assign(picker(next)), "big"), act("Stay here", () => { if (location.pathname === "/robots.txt") return location.assign("/"); cover(null); release(false); paint(); })]); }
 
   function panel(next) {
     const v = next && videoOf(next), elsewhere = v && v !== videoOf(location.href), list = h("ul"), before = document.activeElement;
@@ -113,8 +120,15 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     (find || list.querySelector("button"))?.focus();
   }
 
-  /** `other`: the channel YouTube has moved to since this page was opened, in another tab. */
-  function paint(other = null) {
+  /** Something was about to start here after YouTube moved to another channel in another tab. */
+  function ask() {
+    if (over.firstChild) return;
+    cover(`YouTube is on ${label(moved)} now`, [`It changed in another tab. This page was opened in ${label(mine)}.`], [act(`Switch back to ${label(mine)}`, () => go(mine.key, here(), label(mine)), "big"), act(`Watch in ${label(moved)}`, () => location.reload())]);
+  }
+  /** `moved`: the channel YouTube has moved to since this page was opened, in another tab. */
+  function paint() {
+    const other = moved;
+    if (lost) { bar.replaceChildren(h("button", { className: "pill warn", onclick: () => location.assign(picker(here())) }, h("span", {}, "Channel unknown"), h("small", {}, "See your channels on YouTube"))); bar.hidden = false; return; }
     if (!mine || channels.length < 2) { bar.hidden = true; return; }
     const back = noted(BACK), kids = [];
     if (other) kids.push(h("button", { className: "pill warn", onclick: () => go(mine.key, here(), label(mine)) }, h("span", {}, `YouTube is now on ${label(other)}`), h("small", {}, `Switch back to ${label(mine)}`)));
@@ -134,21 +148,25 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     over1 = a.href; grab.hidden = false; grab.style.left = `${r.left + 8}px`; grab.style.top = `${Math.max(8, r.top + 8)}px`;
   }, true);
   addEventListener("scroll", () => { grab.hidden = true; }, { passive: true, capture: true });
+  grab.addEventListener("pointerenter", () => document.querySelectorAll(PREVIEW).forEach((p) => p.querySelectorAll("video").forEach((v) => v.pause())));
   grab.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); grab.hidden = true; panel(over1); });
-  document.addEventListener("keydown", (e) => { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW" && channels.length > 1) { e.preventDefault(); panel(videoOf(location.href) ? here() : null); } }, true);
+  document.addEventListener("keydown", (e) => { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW" && channels.length > 1) { e.preventDefault(); const a = document.activeElement?.closest?.("a[href]"); panel(a && videoOf(a.href) ? a.href : videoOf(location.href) ? here() : null); } }, true);
+  addEventListener("pageshow", (e) => { if (e.persisted && over.firstChild) location.reload(); });
 
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== "local") return;
     if (c.interests) interests = c.interests.newValue || [];
-    const now = c.active?.newValue, other = now && mine && now !== mine.key && channels.find((x) => x.key === now);
-    if (c.interests || c.active) paint(other || null);
+    if (c.connected && !c.connected.newValue) { channels = []; mine = moved = null; lost = false; release(false); return paint(); }
+    if (c.active?.newValue && mine) { const now = c.active.newValue; moved = now === mine.key ? null : channels.find((x) => x.key === now) || null; holding = !!moved; if (!moved) cover(null); }
+    if (c.interests || c.active) paint();
   });
 
   // ---------- arriving ----------
   async function start() {
-    interests = (await keep.get("interests")).interests || [];
+    const s = await keep.get(["interests", "connected"]); interests = s.interests || [];
+    if (!s.connected) return release(), host.remove();
     const n = location.pathname === "/robots.txt" && location.hash.match(/^#tuned=([\w-]+)$/)?.[1];
-    if (location.pathname === "/robots.txt" && !n) return host.remove();
+    if (location.pathname === "/robots.txt" && !n && !arriving) return host.remove();
     if (n) {
       const e = await chrome.runtime.sendMessage({ do: "take", n }); if (!e) return cover("This link was already used.", ["Go back to Tuned and press it again."]);
       if (e.what === "go") return go(e.key, e.next, e.name);
@@ -159,10 +177,12 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
       }
     }
     if (arriving) cover(`Switching to ${arriving.name}…`);
-    try { mine = activeOf(await read()) || null; } catch { if (arriving) stuck("YouTube did not say which channel is active.", arriving.next); return; }
-    if (arriving && mine?.key !== arriving.key) return stuck(`YouTube is still on ${mine ? label(mine) : "another channel"}.`, arriving.next);
-    if (arriving) cover(null);
-    release(); paint();
+    try { mine = activeOf(await read()); lost = !mine; } catch { lost = true; }
+    if (!arriving) { release(); return paint(); }
+    if (lost) return stuck("YouTube did not say which channel is on.", arriving.next);
+    if (mine.key !== arriving.key) return stuck(`YouTube is still on ${label(mine)}.`, arriving.next);
+    if (here() !== arriving.next) return location.replace(arriving.next);
+    cover(null); release(); paint();
   }
   start();
 })();

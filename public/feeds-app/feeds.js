@@ -520,7 +520,7 @@ function tubeDialog() {
     const named = []; for (const f of state.feeds) if (f.yt && !tube.here(f.yt) && !named.some((c) => c.key === f.yt.key && same(c.name, f.yt.name))) named.push(f.yt);
     const byHand = `<form class="row" data-name><input name="n" maxlength="80" required placeholder="A channel’s name, as on YouTube" aria-label="Channel name"><button class="line">Add</button></form>`;
     body.innerHTML = !t.version
-      ? `<p class="lead">Say which channel is for which interest. Its videos then open on YouTube in that channel, with the recommendations you trained there.</p>${named.length ? list(named) : ""}${byHand}<p class="lead" style="margin-top:8px">YouTube asks you to pick the channel, then goes straight to the video.</p>
+      ? `<p class="lead">Say which channel is for which interest. Its videos then open on YouTube in that channel, with the recommendations you trained there.</p>${named.length ? list(named) : ""}${byHand}<p class="lead" style="margin-top:8px">YouTube asks which channel each time.</p>
         <div class="sec"><h4>Skip the picking</h4><p class="lead">The Tuned extension finds your channels and switches for you. On YouTube, “Watch in…” appears on the video you point at. ${matchMedia("(pointer:coarse)").matches ? "It needs Chrome on a computer: open this page there.</p></div>" : `It is for Chrome on a computer.</p>
         <a class="big" href="/feeds-app/tuned-for-youtube.zip" download>Download the test version</a><ol class="steps"><li>Unzip it.</li><li>Open <b>chrome://extensions</b> and turn on Developer mode.</li><li>Press Load unpacked and choose the folder.</li><li>Reload this page.</li></ol>
         <p class="lead">This is an early version. When a switch does not work, it stops the video and says so. It runs on youtube.com and this page only, does not read your cookies or password, and sends nothing to us.</p></div>`}`
@@ -532,14 +532,14 @@ function tubeDialog() {
   };
   d.redraw();
   const pick = (e) => rows[+e.target.closest("[data-i]")?.dataset.i];
-  const give = (c, v) => { const yt = { key: c.key, name: c.name, handle: c.handle || "" }; if (v === "new") { const old = state.feeds.find((f) => same(f.name, c.name)), f = old || make(c.name); if (!old) store.add(f); warnIfBlocked(); bind(f, yt); } else if (byId(v)) bind(byId(v), yt); reached("channel_bound"); d.redraw(); };
+  const give = (c, v) => { const yt = { key: c.key, name: c.name, handle: c.handle || "" }; if (v === "new") { const old = state.feeds.find((f) => same(f.name, c.name) && !f.yt), f = old || make(c.name); if (!old && state.feeds.some((x) => same(x.name, f.name))) f.name = `${f.name.slice(0, 40)} ${c.handle || state.feeds.length}`.slice(0, 60); if (!old) store.add(f); warnIfBlocked(); bind(f, yt); } else if (byId(v)) bind(byId(v), yt); reached("channel_bound"); d.redraw(); };
   d.addEventListener("change", (e) => { if ("bind" in e.target.dataset && e.target.value) { const i = e.target.closest("[data-i]").dataset.i; give(pick(e), e.target.value); body.querySelector(`[data-i="${i}"] select`)?.focus(); } });
   d.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
     if ("go" in b.dataset) tube.openAs(pick(e), "/");
     if (b.dataset.unbind) { bind(byId(b.dataset.unbind), null); d.redraw(); }
     if ("connect" in b.dataset) tube.connect();
     if ("disconnect" in b.dataset) tube.disconnect(); });
-  d.addEventListener("submit", (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; give(typedChannel(n), (state.feeds.find((f) => same(f.name, n)) || { id: "new" }).id); });
+  d.addEventListener("submit", (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; give(typedChannel(n), "new"); });
   d.addEventListener("close", () => { if (/^#w=/.test(location.hash)) return; if (!current) { if (!picks.length) wall(); } else if (!current.temp) feedView(current, false); });
 }
 /** Any of a hundred feeds in two presses: the ones used last come first. */
@@ -660,7 +660,9 @@ const meet = () => store.sync().then((changed) => changed && refreshed()).catch(
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") { meet(); countReturn(); } else if (store.isKept()) store.push().catch(() => {}); });
 
 arrived(); route(); takeAlong(); meet();
-tube.whenKnown(() => { tube.tellInterests(state.feeds); document.querySelector("dialog[data-tube-dialog]")?.redraw(); document.querySelector("[data-as]")?.redraw(); });
+/** A channel named by hand, on a phone say, is the one of that name found here, if there is only one. */
+function recognise() { for (const f of state.feeds) if (f.yt && !f.yt.key) { const c = tube.youtube().channels.filter((x) => same(x.name, f.yt.name)); if (c.length === 1) edit(f, () => { f.yt = { key: c[0].key, name: c[0].name, handle: c[0].handle }; }, true); } }
+tube.whenKnown(() => { recognise(); tube.tellInterests(state.feeds); document.querySelector("dialog[data-tube-dialog]")?.redraw(); document.querySelector("[data-as]")?.redraw(); });
 if (state.feeds.length) navigator.storage?.persist?.().catch(() => {});
 /** A phone keeps a tab for days, so coming back is noticed whenever the page comes to the front. */
 function countReturn() {

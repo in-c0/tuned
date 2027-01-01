@@ -8,7 +8,7 @@ import { cleanFeed } from "../public/feeds-app/store.js";
 import { portable } from "../public/feeds-app/rank.js";
 
 type Channel = { id: string; key: string; go: string; name: string; handle: string; email: string; photo: string; active: boolean };
-const core = (globalThis as unknown as { TunedCore: { parse(s: string): Channel[]; named(l: Channel[]): Promise<Channel[]>; shared(c: Channel): Record<string, unknown>; place(s: string): string | null; door(go: string, next: string): string | null; videoOf(s: string): string | null; picker(s: string): string } }).TunedCore;
+const core = (globalThis as unknown as { TunedCore: { parse(s: string): Channel[]; named(l: Channel[]): Promise<Channel[]>; shared(c: Channel): Record<string, unknown>; place(s: string): string | null; activeOf(l: Partial<Channel>[]): Partial<Channel> | null; door(go: string): string | null; videoOf(s: string): string | null; picker(s: string): string } }).TunedCore;
 
 const item = (name: string, go: string, ids: object[], isSelected = false) => ({ accountItem: { accountName: { simpleText: name }, channelHandle: { simpleText: `@${name.toLowerCase()}` }, accountPhoto: { thumbnails: [{ url: "https://yt3.ggpht.com/x=s88" }] }, isSelected, serviceEndpoint: { selectActiveIdentityEndpoint: { supportedTokens: [...ids, { accountSigninToken: { signinUrl: go } }] } } } });
 const section = (email: string, items: object[]) => ({ accountSectionListRenderer: { header: { googleAccountHeaderRenderer: { name: { simpleText: "Sam" }, email: { simpleText: email } } }, contents: [{ accountItemSectionRenderer: { contents: items } }] } });
@@ -30,17 +30,18 @@ describe("the channels this browser is signed in to", () => {
     const told = JSON.stringify(core.shared(c));
     expect(told).toContain("Physics"); for (const secret of ["222", "signin", "sam@"]) expect(told).not.toContain(secret);
   });
+  it("does not guess when YouTube marks no channel, or two, as on", () => { const a = { name: "a", active: true }, b = { name: "b", active: false }; expect(core.activeOf([a, b])).toBe(a); expect(core.activeOf([a, a])).toBeNull(); expect(core.activeOf([b])).toBeNull(); });
   it("finds nothing in an answer it does not understand", () => { expect(core.parse(answer({ somethingNew: [1, null] }))).toEqual([]); });
 });
 
 describe("where a switch may lead", () => {
-  it("ends at the video that was chosen, on YouTube", () => {
-    const u = new URL(core.door("/signin?authuser=0&pageid=222&next=%2F", "/watch?v=dQw4w9WgXcQ&t=30")!);
-    expect([u.origin, u.pathname, u.searchParams.get("pageid"), u.searchParams.get("next")]).toEqual(["https://www.youtube.com", "/signin", "222", "/watch?v=dQw4w9WgXcQ&t=30"]);
+  it("stops where nothing can play, so the channel is checked first", () => {
+    const u = new URL(core.door("/signin?authuser=0&pageid=222&next=%2F")!);
+    expect([u.origin, u.pathname, u.searchParams.get("pageid"), u.searchParams.get("next")]).toEqual(["https://www.youtube.com", "/signin", "222", "/robots.txt"]);
   });
   it("never leaves YouTube and never goes through its other doors", () => {
     for (const bad of ["https://evil.example/", "//evil.example/x", "/redirect?q=https://evil.example", "/signin?next=/", "/logout", "javascript:alert(1)"]) expect(core.place(bad), bad).toBeNull();
-    for (const bad of ["https://evil.example/signin", "/account"]) expect(core.door(bad, "/"), bad).toBeNull();
+    for (const bad of ["https://evil.example/signin", "/account"]) expect(core.door(bad), bad).toBeNull();
   });
   it("reads the video from a page or a short", () => {
     expect(core.videoOf("/shorts/dQw4w9WgXcQ")).toBe("dQw4w9WgXcQ"); expect(core.videoOf("https://www.youtube.com/watch?v=dQw4w9WgXcQ&list=x")).toBe("dQw4w9WgXcQ"); expect(core.videoOf("/@someone")).toBeNull();
