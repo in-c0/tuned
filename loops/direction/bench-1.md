@@ -17,3 +17,10 @@ a person would type instead (`compare=short`), next. YouTube's own recommendatio
 
 Lost: "funny but true stories about failed expeditions and bad maps, for falling asleep" (3 against 5.5): only two makers found, mostly off. Weak: wet-climate allotment
 for somebody with 20 years of it (5), industrial design for a professional (6, student sketching got in). Both judges: machine-made summaries and self-promotion slip through.
+
+## Tried after it and dropped (2027-01-02)
+
+The weak cases (a professional, a grower of twenty years, falling asleep, humour) looked like one fault: nothing in the reading of a sentence holds who it is for.
+On ten new sentences of that kind a "who" field was added to the reading and the searches were told to fit it. The field was filled correctly, and the searches came out
+nearly the same as without it in nine of ten: the model was already using it. So the fault is later, in what is judged or in what exists, and the field was not added.
+
