@@ -212,6 +212,30 @@ describe("a feed grows along what its owner keeps", () => {
   });
 });
 
+describe("learning from what somebody stays with", () => {
+  const f0 = () => cleanFeed({ id: "feeda1", name: "Late night", auto: 1, open: 1, paths: [{ q: "Sailing", label: "Sailing", seed: 1, hit: 1 }, { q: "Old knots shown slowly", label: "Knots", grew: 1 }] })!;
+  it("counts less than More, is told apart from it, and each can be taken back alone", () => {
+    const a = f0(), b = f0(), i = item("a", "Splicing rope by lantern"); learn(a, i, 0.5, 1, true); learn(b, i, 1, 1);
+    expect(a.profile.by[i.by]).toBeLessThan(b.profile.by[i.by]); learn(a, i, 1, 2); unlearn(a, i, 1); expect(a.lessons.filter((l: any) => !l.x)).toHaveLength(1); expect(a.profile.by[i.by]).toBeGreaterThan(0);
+    unlearn(a, i, 1, true); expect(a.profile.by).toEqual({}); expect(a.profile.terms).toEqual({});
+  });
+  it("survives storage with its mark, and two devices that answer differently keep the later answer", () => {
+    const a = f0(); learn(a, item("a", "Splicing rope by lantern"), 0.5, 1, true); expect(cleanFeed(JSON.parse(JSON.stringify(a)))!.lessons[0].a).toBe(1);
+    const mine = cleanState({ feeds: [{ ...f0(), auto: 1, set: { auto: 5 } }] }), theirs = cleanState({ feeds: [{ ...f0(), auto: -1, set: { auto: 9 } }] }); mergeInto(mine, theirs); expect(mine.feeds[0].auto).toBe(-1);
+    expect(cleanFeed({ id: "feeda1", name: "x" })!.auto).toBe(0);
+  });
+  it("needs no subject, says where a thing came from, and a copy of it does not learn until its new owner says so", () => {
+    const f = f0(), r = rank(f, [item("a", "Crossing the North Sea", { path: "Sailing", begin: 1 }), item("b", "The bowline", { path: "Knots", grew: 1 })], NOW); expect(r).toHaveLength(2);
+    expect(r.find((x: any) => x.item.id === "a")!.why.join()).toContain("began with"); expect(r.find((x: any) => x.item.id === "b")!.why.join()).toContain("you stayed with things like it");
+    const sent = portable(f) as any; expect(sent.open).toBe(1); expect(JSON.stringify(sent)).not.toMatch(/auto|seed|hit|lessons/); expect(cleanFeed({ ...sent, id: "feedb2" })!.auto).toBe(0);
+  });
+  it("asks where to go next without a subject only after three", async () => {
+    let asked = ""; const AI = { run: async (_: string, o: any) => { asked = o.messages[1].content; return { response: '[{"label":"Ropework","wish":"Ropework and splicing shown slowly by working sailors"}]' }; } };
+    const post = async (kept: string[]) => { const ctx = createExecutionContext(), r = await worker.fetch(new Request("https://justtuned.com/api/discover/next", { method: "POST", headers: { "content-type": "application/json", origin: "https://justtuned.com" }, body: JSON.stringify({ q: "", kept }) }), { ...env, AI } as any, ctx); await waitOnExecutionContext(ctx); return r.status; };
+    expect(await post(["a b", "c d"])).toBe(400); expect(await post(["a b", "c d", "e f"])).toBe(200); expect(asked).toContain("without a subject");
+  });
+});
+
 describe("the page itself", () => {
   // A merge once kept "Bring them here" on the first screen and dropped what it does.
   it("has an answer for every button it draws outside dialogs", () => {

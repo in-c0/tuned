@@ -44,8 +44,8 @@ const ensure = (db: D1Database) => (ready ??= db.prepare("CREATE TABLE IF NOT EX
 // question and not stored; what comes back is only ever a suggestion.
 export type Next = { label: string; wish: string };
 const SYSTEM_NEXT = 'You know how interests deepen. Reply with only a JSON array of exactly three objects: [{"label":"","wish":""}]';
-export const nextQuestion = (q: string, kept: string[], has: string[]) => `Somebody has a feed for: ${JSON.stringify(q)}
-Of everything it showed, they asked for more like these:
+export const nextQuestion = (q: string, kept: string[], has: string[]) => `${q ? `Somebody has a feed for: ${JSON.stringify(q)}
+Of everything it showed, they asked for more like these:` : "Somebody has a feed without a subject, that becomes what they watch. They stayed with these to the end or nearly:"}
 ${kept.map((t) => `- ${JSON.stringify(t)}`).join("\n")}
 ${has.length ? `The feed already looks for these too: ${has.map((h) => JSON.stringify(h)).join(", ")}\n` : ""}Say where this could go next. Two directions are narrower or deeper along what they keep picking, one is a neighbouring field they have probably not thought of and that somebody who picked these would love.
 label: the direction in 2 to 4 words, as people in the field call it, in the language of the feed.

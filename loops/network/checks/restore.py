@@ -101,7 +101,8 @@ def check(browser):
 
     # Both sides now move on separately; neither may cost the first one anything.
     add = open_feed(fresh, NAMES[0])
-    press(fresh, add[0]["id"], "data-up")
+    # A second press on something already liked would take it back, which is meant to travel.
+    press(fresh, next(c["id"] for c in add if card(fresh, c["id"]).locator("[data-up][aria-pressed=true], [data-up].on").count() == 0), "data-up")
     set_algo(fresh, {"fun": 5})
     fresh.wait_for_timeout(2500)
     page.locator("[data-new]").first.click()

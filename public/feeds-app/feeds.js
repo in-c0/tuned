@@ -1,6 +1,6 @@
 // Tuned feeds. Everything personal lives in this browser (store.js), and a feed changes only when its
-// owner tells it something: watching teaches nothing, so one tempting video cannot bend a feed.
-import { DIALS, blank, learn, unlearn, knew, forget as forgetWord, rank, candidates, portable, meaning, about } from "./rank.js";
+// owner tells it something. Watching teaches a feed only where its owner said so, and then only what they stayed with.
+import { DIALS, blank, relearn, learn, unlearn, knew, forget as forgetWord, rank, candidates, portable, meaning, about } from "./rank.js";
 import * as store from "./store.js";
 import { STARTERS } from "./starters.js";
 import { TOPICS } from "./topics.js";
@@ -8,7 +8,7 @@ import { DIRECT } from "./direct.js";
 import { DEMOS } from "./demos.js";
 import * as tube from "./youtube.js";
 
-const { state, edit, uid } = store;
+const { state, edit, uid, inUse } = store;
 const app = document.getElementById("app");
 const COLORS = ["#F2B705", "#2A63F6", "#E8622C", "#12A36D", "#E0549B", "#7A3FF2", "#D7263D", "#0FA3B1", "#B7D416", "#A85832", "#16213F", "#5B6B3A"];
 const SRC = [["youtube", "YouTube"], ["shorts", "Shorts"], ["podcasts", "Podcasts"], ["papers", "Research papers"], ["code", "GitHub"], ["discussions", "Hacker News"]];
@@ -51,16 +51,24 @@ function warnIfBlocked() { if (store.storageBlocked()) toast("This browser block
 const nextColor = (taken = state.feeds) => COLORS.find((c) => !taken.some((f) => f.color === c)) || COLORS[taken.length % COLORS.length];
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const typed = (f) => Object.assign(f, { typed: 1 });
+/** What somebody once answered for every feed: "all", learn from what I watch; "no", never ask me. */
+const watchRule = (v) => { try { if (v) localStorage.setItem("tuned.watch", v); return localStorage.getItem("tuned.watch") || ""; } catch { return ""; } };
 function make(name, taken) {
   const s = STARTERS.find((x) => same(x.name, name));
   const said = name.trim(), known = TOPICS.find((t) => same(t, said)) || said.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
   const base = s || { name: known, color: nextColor(taken), query: said, dials: { credible: 50, fresh: 60, hard: 50, odd: 30, fun: 50 }, src: ["youtube", "podcasts"], channels: [] };
-  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 200), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, paths: [], grown: 0, people: [], pub: null, yt: null, liked: [], sent: [], log: [], made: Date.now(), last: 0 };
+  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 200), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, paths: [], told: [], grown: 0, people: [], auto: watchRule() === "all" ? 1 : 0, pub: null, yt: null, liked: [], sent: [], log: [], made: Date.now(), last: 0 };
 }
 
 // ---------- discovery ----------
 const cache = new Map();
-const sig = (f) => JSON.stringify([f.query, f.channels.map((c) => c.id), f.src, f.people.map((p) => p.ref), f.paths.map((p) => p.q)]);
+/** What a feed took from watching, as long as it has not been taken back. Who to hear more from, which beginnings caught on: all of it is read from here, so nothing stays behind. */
+const kept = (f) => f.lessons.filter((l) => l.a && !l.x);
+/** Those whose maker was not forgotten by name since. */
+const minded = (f) => kept(f).filter((l) => !f.lessons.some((x) => x.f === "by" && !x.x && x.w[0] === l.b && x.at >= l.at));
+const heard = (f) => (f.open ? minded(f).flatMap((l) => (l.c ? [l.c] : [])).filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i && !f.channels.some((x) => x.id === c.id)).slice(-8) : []);
+const caught = (f, p) => minded(f).some((l) => l.p === p.label);
+const sig = (f) => JSON.stringify([f.query, [...f.channels, ...heard(f)].map((c) => c.id), f.src, f.people.map((p) => p.ref), f.paths.map((p) => p.q)]);
 /** An interest nobody prepared has no channels yet. Ask once, keep the answer in the feed, where its owner can change it. */
 const unsure = new Set(), nearly = new Map();
 /** What the feed takes from how its sentence was read. Only for a feed nobody has touched yet: later, its owner decides. */
@@ -99,8 +107,8 @@ async function gather(f) {
   // While hardly anybody makes videos for it, reading is better than an empty page.
   const bare = f.channels.length < 2 && (f.asked || unsure.has(f.id)) && f.query.trim() ? ["papers", "discussions"].filter((s) => !f.src.includes(s)) : [], src = [...f.src, ...bare];
   const mine = src.filter((s) => DIRECT[s]), theirs = src.filter((s) => !DIRECT[s]), phrase = f.query.trim();
-  const q = new URLSearchParams({ q: phrase, yt: f.channels.map((c) => c.id).join(","), src: theirs.join(",") });
-  const server = !theirs.length || (!phrase && !f.channels.length) ? Promise.resolve({ items: [], sources: [] })
+  const makers = [...f.channels, ...heard(f)], q = new URLSearchParams({ q: phrase, yt: makers.map((c) => c.id).join(","), src: theirs.join(",") });
+  const server = !theirs.length || (!phrase && !makers.length) ? Promise.resolve({ items: [], sources: [] })
     : fetch(`/api/discover?${q}`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).catch(() => ({ items: [], sources: theirs.map((name) => ({ name, ok: false, n: 0 })) }));
   const direct = mine.map((name) => (phrase ? DIRECT[name](about(f)) : Promise.resolve([])).then((items) => ({ items, sources: [{ name, ok: true, n: items.length }] }), () => ({ items: [], sources: [{ name, ok: false, n: 0 }] })));
   // What the people and agents followed in this feed chose. Read against this interest like everything else.
@@ -110,7 +118,7 @@ async function gather(f) {
   const paths = Promise.all((theirs.includes("youtube") ? f.paths : []).map(async (p) => { try {
     if (!p.channels) { const r = await fetch(`/api/discover/channels?q=${encodeURIComponent(p.q)}`), j = await r.json(); if (r.ok && j.by !== "busy") edit(f, () => { const x = f.paths.find((y) => y.q === p.q); if (x) x.channels = j.channels; }, true); p = { ...p, channels: j.channels || [] }; }
     const r = await fetch(`/api/discover?${new URLSearchParams({ q: p.q, yt: p.channels.map((c) => c.id).join(","), src: "youtube" })}`); if (!r.ok) return []; const j = await r.json(); waiting += j.judging || 0;
-    return j.items.filter((i) => i.fit === 2).map((i) => ({ ...i, path: p.label }));
+    return j.items.filter((i) => i.fit === 2 || p.seed && i.fit === undefined).map((i) => ({ ...i, path: p.label, ...(p.seed ? { begin: 1 } : p.grew ? { grew: 1 } : {}) }));
   } catch { return []; } })).then((l) => ({ items: l.flat(), sources: [] }));
   const all = await Promise.all([chosen, server, ...direct, paths]), sources = all.flatMap((r) => r.sources);
   if (sources.length && sources.every((s) => !s.ok)) throw new Error("no source answered");
@@ -158,16 +166,16 @@ const keepNote = () => `<p class="note">Your feeds live only in ${inApp() ? `${e
 function wall() {
   document.title = "Tuned — Your interests. Your algorithms.";
   if (!state.feeds.length) return welcome();
-  const used = state.feeds.some((f) => f.log.length), many = state.feeds.length > 8;
+  const used = state.feeds.some((f) => f.log.length), many = inUse().length > 8;
   app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : `Keep<span class="wide">&nbsp;my feeds</span>`}</button><button class="quiet" data-tube>YouTube<span class="wide">&nbsp;channels</span></button><button class="quiet" data-people>Follow<span class="wide">&nbsp;others</span></button></nav></header>
   <h1 class="one" tabindex="-1">What are you curious about today?</h1>
   <section class="mine" id="mine" hidden></section>
   ${used && !store.isKept() ? keepNote() : ""}
-  ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
-  ${!quiet() ? `<section class="today" id="today"><div class="mosaic">${blanks(9)}</div><p class="note">${state.feeds.length > 1 ? "Today’s picks from your feeds" : "Today’s picks"}. Others tomorrow. <button class="inl" data-no-today>Hide</button></p></section>` : ""}
-  <div class="wall">${many ? newTile : ""}${state.feeds.map(tile).join("")}
+  ${many ? `<input class="find" type="search" placeholder="Find one of your ${inUse().length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
+  ${!quiet() && inUse().length ? `<section class="today" id="today"><div class="mosaic">${blanks(9)}</div><p class="note">${inUse().length > 1 ? "Today’s picks from your feeds" : "Today’s picks"}. Others tomorrow. <button class="inl" data-no-today>Hide</button></p></section>` : ""}
+  <div class="wall">${many ? newTile : ""}${inUse().map(tile).join("")}
   ${many ? "" : newTile}
-  <button class="tile plain" data-surprise><b>Surprise me</b><span class="n">Something you never asked for</span></button></div>${readingBox}${small}</div>`;
+  <button class="tile plain" data-surprise><b>Surprise me</b><span class="n">Something you never asked for</span></button></div>${readingBox}${state.feeds.length > 1 || state.feeds.some((f) => f.away) ? `<p class="note"><button class="inl" data-arrange>Arrange or archive your feeds</button></p>` : ""}${small}</div>`;
   const apply = () => app.querySelectorAll("[data-open]").forEach((t) => { t.hidden = many && !byId(t.dataset.open)?.name.toLowerCase().includes(filter.toLowerCase()); });
   today(); reads(); channelRow();
   const fi = app.querySelector(".find"); if (fi) { fi.oninput = () => { filter = fi.value; apply(); }; apply(); }
@@ -195,7 +203,8 @@ function welcome() {
   <h1 class="tag" tabindex="-1">Your interests. Your algorithms.</h1>
   <form class="ask" id="ask1"><div class="tabs" role="group" aria-label="Examples">${DEMOS.map((d, n) => `<button type="button" data-demo="${n}">${esc(d.name)}</button>`).join("")}<button type="button" data-own>Yours</button></div>
   <label><span>Show me</span><textarea name="n" rows="1" maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="go" spellcheck="false" placeholder="what you are curious about, in your own words" aria-label="What should this feed bring you?"></textarea></label>
-  <div class="go1"><button class="big">Make this feed</button><button type="button" class="line" data-tube>I already keep several YouTube channels</button><p>Only you teach it. Free, no account.</p></div></form>
+  <div class="go1"><button class="big">Make this feed</button><p>Only you teach it. Free, no account.</p></div>
+  <p class="ways"><button type="button" class="inl" data-tube>I already keep several YouTube channels</button><button type="button" class="inl" data-empty>Start with nothing, and let it learn from what I watch</button></p></form>
   <section class="mine" id="mine" hidden></section>
   <section class="demo" id="demo" aria-label="What that sentence brings"></section>
   ${readingBox}
@@ -227,7 +236,7 @@ function welcome() {
 /** Nine things to begin the day with, from every interest in turn, others tomorrow. What came out since the last visit goes first; otherwise
  *  the day picks among the best. Nothing already watched or turned down comes back: rank leaves it out. */
 function today() {
-  const box = document.querySelector("#today .mosaic"); if (!box) return; const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5), feeds = [...state.feeds].sort((a, b) => b.last - a.last).slice(0, 9), each = Math.ceil(9 / feeds.length);
+  const box = document.querySelector("#today .mosaic"); if (!box) return; const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5), feeds = inUse().sort((a, b) => b.last - a.last).slice(0, 9), each = Math.ceil(9 / feeds.length);
   const got = feeds.map(() => null); let left = feeds.length;
   const show = () => {
     const all = Array.from({ length: each }, (_, k) => got.flatMap((g) => g?.[k] ? [g[k]] : [])).flat(), ids = new Set(), l = all.filter((x) => !ids.has(x.item.id) && ids.add(x.item.id)).sort((a, b) => b.fresh - a.fresh).slice(0, 9); if (!box.isConnected) return;
@@ -270,20 +279,20 @@ const caret = `<svg viewBox="0 0 20 12" aria-hidden="true"><path d="M2 2l8 8 8-8
 const nameOn = (n) => { const e = app.querySelector(".head .nm"); if (e) e.textContent = n; };
 let since = 0, current = null, kind = "all", token = 0, shown = PAGE, data = null, playing = null;
 const itemsNow = new Map();
-function open(id) { location.hash = `f=${id}`; }
+function open(id) { const f = byId(id); if (f?.away) { edit(f, () => { f.away = 0; }); afterwards(`${f.name} is back from the archive`); } location.hash = `f=${id}`; }
 const list = () => document.getElementById("list");
-const others = () => state.feeds.filter((x) => x !== current).sort((a, b) => b.last - a.last);
+const others = () => inUse().filter((x) => x !== current).sort((a, b) => b.last - a.last);
 async function feedView(f, focus = true) {
   current = f; data = null; playing = null; shown = PAGE; since = f.last; const mine = ++token;
   document.title = `${f.name} — Tuned`;
   app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.yt ? `<button class="round" data-native aria-label="Open YouTube as ${esc(f.yt.name)}">${esc(f.yt.name)} on YouTube ↗</button>` : !f.temp && (tube.youtube().connected || state.feeds.some((x) => x.yt)) ? `<button class="round" data-tube>Link YouTube</button>` : ""}${f.temp ? "" : `<button class="round" data-publish>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
   <h2 tabindex="-1">${f.temp ? `<span class="nm">${esc(f.name)}</span>` : `<button class="sw" data-switch aria-haspopup="dialog" title="Switch, or press /"><span class="nm">${esc(f.name)}</span>${caret}</button>`}</h2><div class="kinds" role="group" aria-label="Show">${KINDS.filter(([k]) => k !== "seen" || !f.temp).map(([k, n]) => `<button class="round" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join("")}</div></section>
-  <p class="status" role="status">${f.channels.length || !f.src.includes("youtube") ? "" : `Finding people who make videos about ${esc(f.name)}…`}</p>
+  <p class="status" role="status">${f.open ? "Looking around for you…" : f.channels.length || !f.src.includes("youtube") ? "" : `Finding people who make videos about ${esc(f.name)}…`}</p>
   <div id="ask"></div><div class="list" id="list" aria-busy="true">${'<div class="skel"></div>'.repeat(6)}</div><div class="list" id="seen" hidden></div><div id="foot"></div></div>
-  ${f.temp ? "" : `<nav class="zap" aria-label="Switch interest">${state.feeds.length > 5 ? `<button class="all" data-switch aria-label="Find an interest" title="Press /">Find</button>` : ""}${state.feeds.map((x) => `<button data-open="${x.id}" style="${paint(x)}" aria-current="${x === f}">${esc(x.name)}</button>`).join("")}</nav>`}`;
+  ${f.temp ? "" : `<nav class="zap" aria-label="Switch interest">${inUse().length > 5 ? `<button class="all" data-switch aria-label="Find an interest" title="Press /">Find</button>` : ""}${inUse().map((x) => `<button data-open="${x.id}" style="${paint(x)}" aria-current="${x === f}">${esc(x.name)}</button>`).join("")}</nav>`}`;
   const z = app.querySelector(".zap [aria-current=true]"); if (z) z.parentElement.scrollLeft = z.offsetLeft - (z.parentElement.clientWidth - z.offsetWidth) / 2;
   if (focus) app.querySelector("h2").focus({ preventScroll: true });
-  const asking = !f.channels.length && f.src.includes("youtube");
+  const asking = !f.channels.length && f.src.includes("youtube") && !f.open;
   // Finding people takes a few seconds the first time an interest is ever typed. Say so rather than look stuck.
   // The sentence is understood long before everything found for it has been read. Saying so at once shows that it was, or that it was not.
   if (asking && f.query.trim().split(/\s+/).length > 3) for (const ms of [2500, 5000, 8000]) setTimeout(async () => {
@@ -301,7 +310,7 @@ async function feedView(f, focus = true) {
   if (mine !== token) return;
   data = got; list().innerHTML = ""; list().removeAttribute("aria-busy");
   if (f.name !== app.querySelector(".head .nm").textContent) { nameOn(f.name); document.title = `${f.name} — Tuned`; const z = app.querySelector(".zap [aria-current=true]"); if (z) z.textContent = f.name; }
-  app.querySelector(".status").innerHTML = meaning(f) ? `Looking for ${said(f)}. ${f.temp ? "" : `<button class="inl" data-algo>Not quite?</button>`}` : nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : f.loan && f.asked && f.channels.length ? `We found only ${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"} for this, so some videos may be near it rather than about it. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
+  app.querySelector(".status").innerHTML = f.open ? grownInto(f) : meaning(f) ? `Looking for ${said(f)}. ${f.temp ? "" : `<button class="inl" data-algo>Not quite?</button>`}` : nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : f.loan && f.asked && f.channels.length ? `We found only ${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"} for this, so some videos may be near it rather than about it. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
   draw();
   // Some of it was still being read. Once that is done, take out what turned out to be about something else.
   if (got.judging) setTimeout(async () => { try { const more = await load(f); if (mine !== token || !data || kind === "seen") return; data = more; draw(scrollY < 200 ? 0 : [...list().children].filter((a) => a.getBoundingClientRect().top < innerHeight).length); } catch { /* the page as it is */ } }, 6000);
@@ -344,7 +353,7 @@ function draw(keep = 0) {
   for (const a of want) { while (cursor && !wanted.has(cursor)) cursor = cursor.nextElementSibling; if (a === cursor) cursor = cursor.nextElementSibling; else if (a === playing) { while (cursor && cursor !== a) { const x = cursor; cursor = cursor.nextElementSibling; box.append(x); } cursor = a.nextElementSibling; } else box.insertBefore(a, cursor); }
   const down = data.sources.filter((s) => !s.ok).map((s) => (s.name === "people" ? "The people you follow here" : SRC.find((x) => x[0] === s.name)?.[1] || s.name)), foot = [];
   if (all.length + above.length > want.length) foot.push(`<button class="line" data-more>Show more</button>`);
-  const nobody = !f.channels.length && f.src.includes("youtube") && !f.temp;
+  const nobody = !f.channels.length && f.src.includes("youtube") && !f.temp && !f.open;
   const empty = !want.some((a) => a !== pin);
   if (empty && !nobody) foot.push(down.length && !data.items.length ? `<p class="msg"><b>Nothing came back just now.</b> Your feed is safe. <button class="line" data-again>Try again</button></p>` : emptyMessage(f));
   document.getElementById("ask").innerHTML = nobody && kind !== "listen" && kind !== "read" ? askForChannel(f, want.length) : couldGrow(f) ? growCard(f) : "";
@@ -373,7 +382,7 @@ function face(i) {
     : `<a class="sheet-read" data-out href="${esc(i.url)}" target="_blank" rel="noopener noreferrer"><h3 class="t">${esc(i.title)}</h3>${i.text ? `<p>${esc(i.text)}</p>` : ""}</a>`;
 }
 function card({ item: i, why }) {
-  const t = esc(i.title), liked = (current.lessons || []).some((l) => l.d > 0 && !l.x && l.k.startsWith(`${i.id}|`)), canSend = current.temp ? state.feeds.length : state.feeds.length > 1;
+  const t = esc(i.title), liked = (current.lessons || []).some((l) => l.d > 0 && !l.x && l.k.startsWith(`${i.id}|`)), canSend = current.temp ? inUse().length : inUse().length > 1;
   return `<article class="item" data-id="${esc(i.id)}">${face(i)}<p class="by">${meta(i)}</p>${why.length ? `<p class="why">${esc(why.join(", and "))}</p>` : ""}
   <div class="acts">${canSend ? `<button class="act send" data-send aria-label="Send to another feed: ${t}">Send to…</button>` : ""}<button class="act${liked ? " on" : ""}" data-up aria-pressed="${liked}" aria-label="More like this: ${t}">More</button><button class="act" data-down aria-label="Not here: ${t}">Not here</button><button class="act" data-known aria-label="I know this one: ${t}">Known</button>${current.yt && i.kind === "video" ? `<button class="act" data-native="${esc(i.id.slice(3))}" aria-label="Watch on YouTube as ${esc(current.yt.name)}: ${t}">As ${esc(current.yt.name)} ↗</button>` : ""}</div></article>`;
 }
@@ -381,7 +390,7 @@ function card({ item: i, why }) {
 const keptHere = (f) => f.liked.filter((l) => isLiked(f, l.item.id)).map((l) => l.item.title);
 /** Offered after three things kept since it was last offered. A feed with four directions is two feeds. */
 const couldGrow = (f) => !f.temp && kind === "all" && f.paths.length < 4 && keptHere(f).length >= (f.grown || 0) + 3;
-const growCard = (f) => `<div class="grow"><p><b>You kept ${keptHere(f).length} things here.</b> This feed can follow where they lead.</p><div class="row"><button class="big" data-grow>See where</button><button class="line" data-grow-no>Not now</button></div><p class="lead">Sends the titles you kept to our server, once, to ask. They are not stored.</p></div>`;
+const growCard = (f) => `<div class="grow"><p><b>You kept ${keptHere(f).length} things here.</b> This feed can follow where they lead.</p><div class="row"><button class="big" data-grow>See where</button><button class="line" data-grow-no>Not now</button></div><p class="lead">Sends what this feed is for, where it already looks and the titles you kept to our server, once, to ask. They are not stored.</p></div>`;
 async function growDialog(f) {
   const d = dialog(`Where ${f.name} could go`, `<p class="lead">From what you kept here. Each one you add is looked for as well, in this feed only.</p><div class="who" data-next><p class="lead">Thinking…</p></div>`, paint(f)), box = d.querySelector("[data-next]");
   const settle = () => edit(f, () => { f.grown = keptHere(f).length; }, true);
@@ -461,7 +470,7 @@ function follow(f, p) {
 function followDialog(p) {
   const fresh = p.about || "", there = state.feeds.find((f) => same(f.name, fresh)), start = (n) => { const f = make(n); store.add(f); warnIfBlocked(); follow(f, p); };
   if (!state.feeds.length && fresh) return start(fresh);
-  const d = dialog(`Where should ${p.name}’s picks go?`, `<p class="lead">They join that feed when they are about its interest. It still learns only from you.</p><div class="targets">${[...state.feeds].sort((a, b) => (b === there) - (a === there) || b.last - a.last).map((f) => `<button data-into="${f.id}" style="${paint(f)}">${esc(f.name)}</button>`).join("")}</div>
+  const d = dialog(`Where should ${p.name}’s picks go?`, `<p class="lead">They join that feed when they are about its interest. It still learns only from you.</p><div class="targets">${inUse().sort((a, b) => (b === there) - (a === there) || b.last - a.last).map((f) => `<button data-into="${f.id}" style="${paint(f)}">${esc(f.name)}</button>`).join("")}</div>
   ${there ? "" : `<form class="row" style="margin-top:14px"><input name="n" maxlength="60" required value="${esc(fresh)}" placeholder="A new interest" aria-label="A new feed for it"><button class="big">New feed</button></form>`}`);
   d.querySelectorAll("[data-into]").forEach((b) => { b.onclick = () => { const f = byId(b.dataset.into); d.close(); if (f) follow(f, p); }; });
   const form = d.querySelector("form"); if (form) form.onsubmit = (e) => { e.preventDefault(); const n = form.n.value.trim(); if (!n) return; const old = state.feeds.find((f) => same(f.name, n)); d.close(); old ? follow(old, p) : start(n); };
@@ -486,7 +495,100 @@ async function peopleDialog() {
 /** Somebody who came for one interest may never see the wall, where keeping feeds is offered. */
 let told = false;
 function tellOnce(a) { if (told || store.isKept() || current.temp) return; told = true; const t = document.createElement("template"); t.innerHTML = keepNote(); a.append(t.content.firstElementChild); }
-const note = (f, item, did) => { f.log = [{ item: { ...item, text: "" }, did, at: Date.now() }, ...f.log.filter((l) => l.item.id !== item.id)].slice(0, 300); };
+// ---------- learning from what somebody stays with ----------
+// Only where they said so, only into the feed they watched it in, and only what they really watched: the player says how far it got. Opening something
+// says nothing, and leaving early says nothing either.
+const PLAYER = "https://www.youtube-nocookie.com"; let watch = null;
+const WATCHED = 0.5;
+function stayWith(a, item, f) {
+  if (f.temp) return; const frame = a.querySelector("iframe"), w = watch = { a, item, f: f.id, frame, at: 0, secs: new Set(), len: item.seconds || 0, done: false, off: false, state: -1 };
+  const hello = () => frame.contentWindow?.postMessage('{"event":"listening","id":1,"channel":"widget"}', PLAYER);
+  frame.addEventListener("load", () => { hello(); setTimeout(hello, 1200); });
+  if (f.auto === 1) learning(w, `Watch ${item.seconds > 1200 ? "ten minutes" : "half"} of it and ${esc(f.name)} learns from it.`, `<button class="inl" data-w="off">Not from this one</button>`);
+}
+function learning(w, words, buttons = "") { let p = w.a.querySelector(".learn"); if (!p) { p = document.createElement("p"); p.className = "learn"; p.setAttribute("role", "status"); (w.a.querySelector(".shot") || w.a.lastElementChild).after(p); } p.innerHTML = `${words} ${buttons}`; p.onclick = (e) => { const b = e.target.closest("[data-w]"); if (b) { e.stopPropagation(); answer(w, b.dataset.w); } }; }
+addEventListener("message", (e) => {
+  const w = watch; if (!w || e.origin !== PLAYER || e.source !== w.frame.contentWindow) return;
+  let i; try { i = JSON.parse(e.data).info; } catch { return; } if (!i || typeof i !== "object") return;
+  if (i.duration > 0) w.len = i.duration;
+  // Which seconds went by while it played. Jumping ahead is not watching, and the same minute twice is one minute.
+  if (Number.isFinite(i.currentTime)) { const d = i.currentTime - w.at; if (d > 0 && d < 3) for (let t = Math.floor(w.at); t < i.currentTime; t++) w.secs.add(t); w.at = i.currentTime; }
+  if (!w.done && w.len > 0 && w.secs.size >= Math.min(w.len / 2, 600)) { w.done = true; stayed(w); }
+});
+const askedNow = new Set();
+const AWAY = "The titles of what you watched here go to our server to find more like them, and are not kept there.";
+function stayed(w) {
+  const f = byId(w.f); if (!f || w.off) return;
+  if (f.auto === 1) return takeIn(w, f);
+  // Asked when there is something to learn from and never before, once a visit for a feed. No is for good.
+  if (f.auto || askedNow.has(f.id) || watchRule() === "no") return; askedNow.add(f.id);
+  learning(w, `You stayed with this. Should ${f.open ? esc(f.name) : "your feeds"} learn from what you watch? ${f.open ? AWAY : "Each one only from what you watch in it, new ones too."} You can take it back.`, `<span class="row wrapped">${f.open ? "" : `<button class="line" data-w="all">Yes, in every feed</button>`}<button class="line" data-w="here">${f.open ? "Yes" : `Only in ${esc(f.name)}`}</button><button class="line" data-w="no">No</button></span>`);
+}
+/** Lessons are taken back by being marked, and a mark always wins between two devices. So what is wanted again is taught again. */
+const relive = (f, ls) => { const at = Date.now(); f.lessons = [...f.lessons, ...ls.map((l, n) => { const { x, ...y } = l; return { ...y, k: `${l.k.slice(0, l.k.lastIndexOf("|"))}|${at + n}` }; })]; relearn(f); };
+/** Directions that came from nothing but videos since taken back go with them. */
+const prune = (f) => { const ids = new Set(kept(f).map((l) => l.k.split("|")[0])); f.paths = f.paths.filter((p) => !p.grew || (p.of || []).some((id) => ids.has(id))); if (f.open && !f.paths.length) f.paths = seeds(5); };
+/** Put back what one action took out, and leave alone what has come since. */
+const regain = (f, was) => { const gone = was.filter((p) => !f.paths.some((x) => x.q === p.q)); f.paths = [...f.paths.filter((p) => !p.seed || f.paths.length + gone.length <= 7 || caught(f, p)), ...gone].slice(0, 7); };
+const refresh = (f, from) => { if (current !== f) return; const s = app.querySelector(".status"); if (s && f.open) s.innerHTML = grownInto(f); load(f).then((d) => { if (current === f && data) { data = d; draw(from); } }).catch(() => {}); };
+function answer(w, what) {
+  const f = byId(w.f); if (!f) return gone();
+  if (what === "off") { w.off = true; learning(w, `${esc(f.name)} takes nothing from this one.`); }
+  else if (what === "forget") { edit(f, () => { unlearn(f, w.item, 1, true); prune(f); }); learning(w, "Forgotten."); refresh(f, place(w.a) + 1); }
+  else if (what === "no") { if (f.open) edit(f, () => { f.auto = -1; }); else watchRule("no"); learning(w, `Then ${esc(f.name)} learns nothing from it.${f.open ? "" : " You will not be asked again."} Algorithm has a switch for each feed.`); }
+  else {
+    // A feed without a subject sends titles out, which was not what this question was about. It asks for itself.
+    if (what === "all") { watchRule("all"); for (const x of state.feeds) if (!x.auto && !x.open) edit(x, () => { x.auto = 1; }, true); } else edit(f, () => { f.auto = 1; });
+    reached("watch_yes"); takeIn(w, f);
+  }
+  const l = w.a.querySelector(".learn"); if (l && !l.contains(document.activeElement)) { l.tabIndex = -1; (l.querySelector("button") || l).focus({ preventScroll: true }); }
+}
+function takeIn(w, f) {
+  const again = kept(f).some((l) => l.k.startsWith(`${w.item.id}|`));
+  if (!again && !edit(f, () => {
+    learn(f, w.item, WATCHED, Date.now(), true); note(f, w.item, "Stayed with");
+    if (!f.open) return;
+    // In a feed without a subject, whoever made it is somebody to hear more from.
+    const c = f.paths.flatMap((x) => x.channels || []).find((x) => x.name === w.item.by); Object.assign(f.lessons.at(-1), { i: w.item.title, ...(w.item.path ? { p: w.item.path } : {}), ...(c ? { c: { id: c.id, name: c.name } } : {}) });
+  })) return gone();
+  const moved = current === f && !again ? draw(place(w.a) + 1) : 0;
+  learning(w, again ? `${esc(f.name)} had learned from this already.` : `${esc(f.name)} learned from this.${moved ? ` ${moved} moved up below.` : ""}`, `<button class="inl" data-w="forget">Forget it</button>`);
+  if (f.open && !again) becomes(f);
+}
+// ---------- a feed without a subject ----------
+/** What a feed without a subject begins with: things most people can sit down to. */
+const WIDE = ["Space", "Ocean life", "Architecture", "Street food", "Cooking", "History", "Pottery", "Woodworking", "Trains", "Archaeology", "Wildlife", "Filmmaking", "Philosophy", "Jazz piano", "Off-grid living", "Japan", "Mushrooms", "Psychology", "Aviation", "Interior design", "Photography", "Animation", "Sailing", "Ancient Rome", "Paleontology", "Restoration", "Birds", "Geography", "Neuroscience", "Coffee", "Baking", "Painting", "Classical music", "Bushcraft", "Urban planning", "Tiny houses", "Chess"];
+const seeds = (n, not = []) => { const pool = WIDE.filter((t) => !not.includes(t)), out = []; while (out.length < n && pool.length) { const [q] = pool.splice(0 | Math.random() * pool.length, 1); out.push({ q, label: q, seed: 1 }); } return out; };
+function beginOpen(name) { const f = make(name); Object.assign(f, { query: "", open: 1, auto: 1, src: ["youtube"], channels: [], paths: seeds(5), dials: { credible: 50, fresh: 50, hard: 50, odd: 40, fun: 50 } }); store.add(f); warnIfBlocked(); reached("open_feed"); open(f.id); }
+const grownInto = (f) => { const g = f.paths.filter((p) => p.grew || caught(f, p)); return g.length ? `Becoming ${g.map((p) => `<b>${esc(p.label)}</b>`).join(", ")}, from what you stayed with. <button class="inl" data-algo>Change</button>` : "A bit of everything to begin with. Stay with what you like, press Not here on what you do not, and it becomes yours."; };
+/** After every third thing somebody stayed with, it looks where those three lead. Each title is sent once, whatever comes back, and nothing else with it. */
+let asking = false;
+async function becomes(f) {
+  const unsent = () => kept(f).filter((l) => l.i && !f.told.includes(l.k.split("|")[0])); if (asking || !f.open || f.auto !== 1 || unsent().length < 3) return; asking = true;
+  try {
+    await store.sync().catch(() => {});
+    const fresh = unsent().slice(-12); if (!f.open || f.auto !== 1 || fresh.length < 3) return;
+    const keys = new Set(fresh.map((l) => l.k)), of = fresh.map((l) => l.k.split("|")[0]);
+    if (!edit(f, () => { f.told = [...f.told, ...of].slice(-400); }, true)) return;
+    const r = await fetch("/api/discover/next", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q: "", kept: fresh.map((l) => l.i) }) }); if (!r.ok) return;
+    const next = (await r.json()).next; let got = [], out = [];
+    // Meanwhile it may have been switched off, given a subject, or told to forget what this came from.
+    const ok = edit(f, () => {
+      if (!f.open || f.auto !== 1 || kept(f).filter((l) => keys.has(l.k)).length < 3) return;
+      got = next.filter((n) => !f.paths.some((p) => p.q === n.wish || same(p.label, n.label))).slice(0, 2); if (!got.length) return;
+      const keep = [...f.paths]; for (const _ of got) { let i = keep.findIndex((p) => p.seed && !caught(f, p)); if (i < 0 && keep.length > 5) i = keep.length - 1; if (i >= 0) out.push(...keep.splice(i, 1)); }
+      f.paths = [...got.map((n) => ({ q: n.wish, label: n.label, grew: 1, of })), ...keep];
+    });
+    if (!ok || !got.length) return;
+    toast(`${f.name} now also looks for ${got.map((n) => n.label).join(" and ")}`, () => { edit(f, () => { const mine = new Set(got.map((n) => n.wish)); f.paths = f.paths.filter((p) => !mine.has(p.q)); regain(f, out); }); refresh(f, playing ? place(playing) + 1 : 0); });
+    // Found while the video goes on, so that it is there when it ends.
+    refresh(f, playing ? place(playing) + 1 : 0);
+  } catch { /* three more, another time */ } finally { asking = false; }
+}
+/** Two of the same beginning turned down, and none watched: something else takes its place. */
+function passOver(f, item) { const p = f.open && f.paths.find((x) => x.label === item.path && x.seed && !caught(f, x)); if (!p) return; edit(f, () => { const x = f.paths.find((y) => y.q === p.q); if (!x) return; x.no = (x.no || 0) + 1; if (x.no > 1) f.paths = [...f.paths.filter((y) => y !== x), ...seeds(1, f.paths.map((y) => y.q))]; }, true); if (!f.paths.some((x) => x.q === p.q)) load(f).then((d) => { if (current === f && data) { data = d; draw(6); } }).catch(() => {}); }
+
+const note = (f, item, did) => { if (did === "Played" && f.log.some((l) => l.item.id === item.id && l.did === "Stayed with")) did = "Stayed with"; f.log = [{ item: { ...item, text: "" }, did, at: Date.now() }, ...f.log.filter((l) => l.item.id !== item.id)].slice(0, 300); };
 /** Put something back as if it had not been touched: the lesson is withdrawn, not answered with its opposite. */
 const release = (f, id, t = Date.now()) => { delete f.profile.done[id]; f.profile.back[id] = t; };
 const putBack = (f, item, delta) => { if (delta) unlearn(f, item, delta); unlearn(f, item, 0); release(f, item.id); f.log = f.log.filter((l) => l.item.id !== item.id); };
@@ -511,11 +613,11 @@ function restoreCard(f, item, at) {
 }
 function putAside(a, item, did, delta) {
   const f = current;
-  let basic = false;
-  if (!edit(f, () => { if (delta) learn(f, item, delta); else basic = knew(f, item); f.profile.done[item.id] = Date.now(); note(f, item, did); })) return gone();
-  const at = takeAway(a, "gone");
+  let basic = false; const had = kept(f).filter((l) => l.k.startsWith(`${item.id}|`)), was = f.log.find((l) => l.item.id === item.id); let lost = [];
+  if (!edit(f, () => { if (delta < 0) { unlearn(f, item, 1, true); const all = f.paths; prune(f); lost = all.filter((p) => !f.paths.includes(p)); } if (delta) learn(f, item, delta); else basic = knew(f, item); f.profile.done[item.id] = Date.now(); note(f, item, did); })) return gone();
+  const at = takeAway(a, "gone"); if (delta < 0) passOver(f, item);
   if (delta || basic) reached("steered");
-  toast(delta ? `${f.name} shows less like it` : basic ? "Noted. Fewer beginner pieces here" : "Put under Seen", () => { edit(f, () => putBack(f, item, delta)); restoreCard(f, item, at); });
+  toast(delta ? `${f.name} shows less like it` : basic ? "Noted. Fewer beginner pieces here" : "Put under Seen", () => { edit(f, () => { putBack(f, item, delta); if (delta < 0 && had.length) relive(f, had); if (was) f.log = [{ ...was, at: Date.now() + 1 }, ...f.log]; regain(f, lost); }); restoreCard(f, item, at); });
 }
 const gone = () => { toast("That feed was deleted in another tab."); location.hash = ""; };
 
@@ -543,13 +645,35 @@ function sendDialog(a, item) {
   }; });
 }
 
+/** Order, and a place for what somebody is not into just now. Archived is not deleted: everything it learned is there when it comes back. */
+function arrangeDialog() {
+  const d = dialog("Arrange your feeds", `<ul class="ids arr"></ul><div data-away></div>`), ul = d.querySelector("ul"), box = d.querySelector("[data-away]");
+  const row = (f, buttons) => `<li style="${paint(f)}" data-id="${f.id}"><span class="nm1"><i aria-hidden="true"></i><b>${esc(f.name)}</b></span>${buttons}</li>`;
+  const draw = () => { const l = inUse(), away = state.feeds.filter((f) => f.away);
+    ul.innerHTML = l.map((f, n) => row(f, `<button class="line" data-m="top" ${n ? "" : "disabled"} aria-label="${esc(f.name)} to the top">Top</button><button class="line" data-m="up" ${n ? "" : "disabled"} aria-label="${esc(f.name)} up">↑</button><button class="line" data-m="down" ${n < l.length - 1 ? "" : "disabled"} aria-label="${esc(f.name)} down">↓</button><button class="line" data-m="away" aria-label="Archive ${esc(f.name)}">Archive</button>`)).join("");
+    box.innerHTML = away.length ? `<div class="sec"><h4>Archived</h4><ul class="ids arr">${away.map((f) => row(f, `<button class="line" data-m="back" aria-label="Bring back ${esc(f.name)}">Bring back</button>`)).join("")}</ul></div>` : ""; };
+  const order = (l) => edit(null, () => l.forEach((f, n) => { if (f.pos !== n + 1) { f.pos = n + 1; f.set.pos = Date.now(); } }));
+  draw();
+  d.addEventListener("click", (e) => { const b = e.target.closest("[data-m]"); if (!b) return; const f = byId(b.closest("li").dataset.id), m = b.dataset.m; if (!f) return draw(); const l = inUse(), i = l.indexOf(f);
+    if (m === "away" || m === "back") edit(f, () => { f.away = m === "away" ? 1 : 0; }); else { l.splice(i, 1); l.splice(m === "top" ? 0 : m === "up" ? i - 1 : i + 1, 0, f); order(l); }
+    draw(); const at = d.querySelector(`li[data-id="${f.id}"]`); (at?.querySelector(`[data-m="${m}"]:not(:disabled)`) || at?.querySelector("button:not(:disabled)"))?.focus(); });
+  d.addEventListener("close", () => { if (!current) wall(); });
+}
+/** A feed can begin as nothing but a name. That it learns from watching is the whole point of it, so that is agreed to here, in words, before it starts. */
+function emptyDialog() {
+  let n = "Late night"; for (let i = 2; state.feeds.some((f) => same(f.name, n)); i++) n = `Late night ${i}`;
+  const d = dialog("A feed that finds itself", `<p class="lead">It begins with a bit of everything and becomes what you stay with. Nothing to describe.</p><form><label class="field">Call it anything<input name="n" maxlength="60" required value="${esc(n)}" autocomplete="off"></label><p class="lead">It learns from videos you watch half of, or ten minutes of a long one. ${AWAY} You can pause this, or take back any of it.</p><button class="big">Start, and learn from what I watch</button></form>`);
+  const i = d.querySelector("input"); i.focus(); i.select(); d.querySelector("form").onsubmit = (e) => { e.preventDefault(); const v = e.target.n.value.trim(); if (!v) return; d.close(); beginOpen(v); };
+}
 function newDialog() {
   const left = TOPICS.filter((t) => !state.feeds.some((f) => same(f.name, t))), some = [];
   while (some.length < 12 && left.length) some.push(left.splice(Math.floor(Math.random() * left.length), 1)[0]);
   const d = dialog("New interest", `<p class="lead">As narrow as you like. “Carburetors” beats “cars”.</p>
   <form><div class="row"><input name="n" maxlength="200" required autofocus autocomplete="off" list="topics" enterkeyhint="go" placeholder="In your own words" aria-label="What should this feed bring you?"><button class="big">Create</button></div></form>${suggestions}
+  <div class="sec"><h4>No subject in mind?</h4><button class="line" data-empty>Start empty and let it find out</button></div>
   ${some.length ? `<div class="sec"><h4>Or go somewhere new</h4><div class="chips">${some.map((s) => `<button class="chip" data-s="${esc(s)}">${esc(s)}</button>`).join("")}</div></div>` : ""}`);
   const start = (n, own) => { const old = state.feeds.find((f) => same(f.name, n)); d.close(); if (old) return open(old.id); const f = own ? typed(make(n)) : make(n); store.add(f); warnIfBlocked(); open(f.id); };
+  d.querySelector("[data-empty]").onclick = () => { d.close(); emptyDialog(); };
   d.querySelectorAll("[data-s]").forEach((b) => { b.onclick = () => start(b.dataset.s); });
   d.querySelector("form").onsubmit = (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; reached("typed"); start(n, true); };
 }
@@ -564,11 +688,12 @@ async function addChannel(f, u) {
 }
 function algoDialog(f) {
   // A draft: another tab may change the feed while this is open, and closing applies only what was changed here.
-  const pick = (x) => ({ name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), paths: x.paths.map((p) => ({ ...p })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
+  const pick = (x) => ({ auto: x.auto, name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), paths: x.paths.map((p) => ({ ...p })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
   const chips = (o, of) => Object.entries(o).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 40).map(([t, w]) => `<button class="chip ${w < 0 ? "minus" : ""}" data-forget="${of}" data-key="${esc(t)}" aria-label="Forget ${esc(t)}, which you want ${w < 0 ? "less" : "more"} of">${w < 0 ? "−" : "+"} ${esc(t)}</button>`).join("");
   const n = f.profile.basics, learned = (n ? `<button class="chip" data-forget="basics" data-key="basics" aria-label="Forget that you know the basics here">You know the basics${n < 3 ? `, ${n} of 3 sure` : ""}</button>` : "") + chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
-  const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it. Watching teaches it nothing: what you watched only moves to Seen. You do the rest.</p>
+  const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it, and all of it is yours to change.</p>
   <label class="field what">What it should bring you<textarea data-f="query" maxlength="200" rows="2" placeholder="The subject, the level, what to leave out">${esc(f.query)}</textarea></label>${meaning(f) ? `<p class="lead">Read as: ${said(f)}.</p>` : ""}
+  <div class="sec"><div class="swrow"><h4>Learn from what I watch</h4><button class="switch" role="switch" data-auto aria-checked="${f.auto === 1}" aria-label="Learn from what I watch"><i></i></button></div><p class="lead" data-auto-says></p>${watchRule() === "all" ? `<p class="lead">New feeds learn from watching too. <button class="inl" data-a="norule">Stop that</button></p>` : ""}${kept(f).length ? `<button class="line" data-a="unwatch" style="margin-top:10px">Forget what it learned from watching</button>` : ""}</div>
   ${DIALS.map(([k, n, lo, hi]) => `<label class="dial"><span>${n}</span><output>${f.dials[k]}%</output><input type="range" min="0" max="100" step="5" data-dial="${k}" value="${f.dials[k]}" style="--p:${f.dials[k]}%"><small>${esc(lo)}</small><small>${esc(hi)}</small></label>`).join("")}
   <div class="sec"><h4>YouTube channels</h4><div class="chips" id="chs"></div><form class="row" style="margin-top:10px"><input name="u" placeholder="Channel name or link" aria-label="Add a YouTube channel" autocapitalize="off"><button class="line">Add</button></form><p class="err" role="alert"></p></div>
   <div class="sec"><h4>People and agents</h4><p class="lead">What they choose arrives here when it is about ${esc(f.name)}, and is marked with who chose it.</p><div class="chips" id="ppl"></div><form class="row" data-person style="margin-top:10px"><input name="person" placeholder="@sportstech or a link to a Tuned page" aria-label="Follow a public Tuned feed" autocapitalize="off"><button class="line">Follow</button></form><p class="err" data-person-err role="alert"></p></div>
@@ -578,8 +703,9 @@ function algoDialog(f) {
   <label class="field">More of these words<input data-f="more" maxlength="200" value="${esc(f.more)}" placeholder="beginner, interview"></label>
     <label class="field">Name<input data-f="name" maxlength="60" value="${esc(f.name)}"></label></div>
   <div class="sec"><h4>What you taught it</h4>${learned ? `<p class="lead">Tap one to make this feed forget it.</p><div class="chips">${learned}</div>` : `<p class="lead">Nothing yet. More, Not here and Send to teach it. So does Known, on a beginner piece.</p>`}</div>
-  <div class="sec"><h4>Share how it chooses</h4><p class="lead">A link gives somebody their own copy of these dials, words, sources and channels. What you watched and taught it stays with you.</p><div class="row"><button class="line" data-a="share">Copy algorithm link</button><button class="line" data-a="dup">Duplicate</button><button class="line bad" data-a="del">Delete feed</button></div></div>`, paint(f));
-  const chs = () => { d.querySelector("#chs").innerHTML = now.channels.map((c) => `<button class="chip" data-ch="${c.id}" aria-label="Remove ${esc(c.name)}">${esc(c.name)} <span aria-hidden="true">×</span></button>`).join("") || `<span class="lead">None. Without one this feed has no videos.</span>`; };
+  ${f.lessons.some((l) => !l.x) ? `<button class="line" data-a="reset" style="margin-top:14px">Forget all it learned</button>` : ""}<div class="sec"><h4>Share how it chooses</h4><p class="lead">A link gives somebody their own copy of these dials, words, sources and channels. What you watched and taught it stays with you${f.open ? ", but the subjects it grew into go along" : ""}.</p><div class="row"><button class="line" data-a="share">Copy algorithm link</button><button class="line" data-a="dup">Duplicate</button><button class="line bad" data-a="del">Delete feed</button></div></div>`, paint(f));
+  const says = () => { d.querySelector("[data-auto-says]").textContent = now.auto === 1 ? `On. From videos you watch half of here, or ten minutes of a long one, and only into ${f.name}.${f.open ? ` ${AWAY}` : ""}` : `Off. What you watch moves to Seen and changes nothing.${f.open ? ` On, it learns from videos you watch half of. ${AWAY}` : ""}`; }; says();
+  const chs = () => { d.querySelector("#chs").innerHTML = now.channels.map((c) => `<button class="chip" data-ch="${c.id}" aria-label="Remove ${esc(c.name)}">${esc(c.name)} <span aria-hidden="true">×</span></button>`).join("") || (f.open ? "" : `<span class="lead">None. Without one this feed has no videos.</span>`); if (f.open && heard(f).length) d.querySelector("#chs").insertAdjacentHTML("beforeend", `<span class="lead">From watching it also hears from ${heard(f).map((c) => esc(c.name)).join(", ")}. Tap a name under What you taught it to stop that.</span>`); };
   const ppl = () => { d.querySelector("#ppl").innerHTML = now.people.map((p) => `<button class="chip" data-unfollow="${esc(p.ref)}" aria-label="Stop following ${esc(p.name)} here">${esc(p.name)} <span aria-hidden="true">×</span></button>`).join(""); };
   chs(); ppl();
   d.addEventListener("input", (e) => { const t = e.target;
@@ -587,7 +713,7 @@ function algoDialog(f) {
     if (t.dataset.f) now[t.dataset.f] = t.value; });
   const apply = () => {
     const changed = JSON.stringify(now) !== JSON.stringify(was); if (!changed && !forget.length) return;
-    const ok = edit(f, () => { for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) f[k] = k === "name" ? now.name.trim() || f.name : now[k]; for (const [of, k] of forget) forgetWord(f, of, k); if (now.query !== was.query || !f.channels.length && was.channels.length) f.asked = now.channels.length ? f.asked : 0; });
+    const ok = edit(f, () => { for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) f[k] = k === "name" ? now.name.trim() || f.name : now[k]; for (const [of, k] of forget) forgetWord(f, of, k); if (f.open && f.query.trim()) f.open = 0; else if (!f.open && !f.query.trim() && was.query.trim() && f.paths.length) { f.open = 1; f.auto = 0; } if (now.query !== was.query || !f.channels.length && was.channels.length) f.asked = now.channels.length ? f.asked : 0; });
     if (!ok) return gone();
     reached("steered"); if (current !== f) return;
     // Only new sources need fetching. Anything else rearranges what is here, around a video that is playing.
@@ -601,6 +727,7 @@ function algoDialog(f) {
   let dead = false;
   d.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.src) { const s = b.dataset.src, y = !now.src.includes(s); now.src = y ? [...now.src, s] : now.src.filter((x) => x !== s); b.setAttribute("aria-pressed", y); }
+    if ("auto" in b.dataset) { now.auto = now.auto === 1 ? -1 : 1; b.setAttribute("aria-checked", now.auto === 1); says(); }
     if (b.dataset.ch) { now.channels = now.channels.filter((c) => c.id !== b.dataset.ch); chs(); }
     if (b.dataset.path) { now.paths = now.paths.filter((p) => p.q !== b.dataset.path); b.remove(); }
     if (b.dataset.unfollow) { now.people = now.people.filter((p) => p.ref !== b.dataset.unfollow); ppl(); }
@@ -608,6 +735,10 @@ function algoDialog(f) {
     const a = b.dataset.a;
     if (a === "share") copy(`${location.origin}/feeds#a=${encode(portable({ ...f, ...now }))}`, b);
     if (a === "dup") { apply(); dead = true; const c = structuredClone(f); c.id = uid(); c.name = `${f.name} 2`; c.color = nextColor(); c.made = Date.now(); c.lessons = f.lessons.map((l) => ({ ...l })); c.pub = null; store.add(c); d.close(); open(c.id); }
+    if (a === "norule") { watchRule("no"); b.parentElement.textContent = "New feeds start with this off."; }
+    if (a === "unwatch" || a === "reset") { const ls = f.lessons.filter((l) => !l.x && (a === "reset" || l.a)), all = f.paths; let lost = []; dead = true; d.close();
+      const keys = new Set(ls.map((l) => l.k)); if (!edit(f, () => { f.lessons = f.lessons.map((l) => (keys.has(l.k) ? { ...l, x: 1 } : l)); relearn(f); prune(f); lost = all.filter((p) => !f.paths.some((x) => x.q === p.q)); })) return gone();
+      const again = () => (current === f ? feedView(f) : 0); again(); return toast(a === "reset" ? `${f.name} starts over` : "Forgotten", () => { edit(f, () => { relive(f, ls); regain(f, lost); }); again(); }); }
     if (a === "del") { if (b.dataset.sure) {
       // Its page would otherwise stay up with nobody left who can take it down.
       if (f.pub) { b.disabled = true; try { await unpublish(f); } catch { b.disabled = false; return toast("Its public page could not be taken down just now, so nothing was deleted."); } }
@@ -625,7 +756,7 @@ const decode = (s) => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(s
 function importDialog(raw) {
   let f = null; try { const o = decode(raw); if (o?.v === 1) f = store.cleanFeed({ ...portable({ ...o, channels: o.channels }), id: uid(), made: Date.now() }); } catch { /* said below */ }
   if (!f) return toast("That link does not hold a feed.");
-  if (!f.query) f.query = f.name;
+  if (!f.query && !f.open) f.query = f.name;
   const strong = DIALS.map(([k, n]) => [n, f.dials[k]]).sort((a, b) => b[1] - a[1])[0];
   const d = dialog(`Add “${f.name}”?`, `<p class="lead">Somebody shared how this feed chooses: ${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"}, and most of all ${esc(strong[0].toLowerCase())}. You get your own copy. It learns only from you, and they never see it.</p><button class="big" autofocus>Add to my feeds</button>`, paint(f));
   d.querySelector(".big").onclick = () => { store.add(f); d.close(); open(f.id); };
@@ -708,9 +839,9 @@ function tubeDialog() {
 /** Everything somebody can be in, in two presses: their feeds, used last first, and the YouTube channels they already keep. What comes from Tuned and
  *  what is YouTube's own is said on every row, because the two are not the same thing. */
 function switchDialog() {
-  const loose = tube.youtube().channels.filter((c) => !state.feeds.some((f) => f.yt?.key === c.key));
-  const d = dialog("Switch to", `${state.feeds.length + loose.length > 6 ? `<input class="find" type="search" autofocus placeholder="Find one of ${state.feeds.length + loose.length}" aria-label="Find an interest">` : ""}
-  <ul class="ids">${[...state.feeds].sort((a, b) => b.last - a.last).map((f) => `<li style="${paint(f)}"><button data-to="${f.id}" aria-current="${f === current}"><i aria-hidden="true"></i><span><b>${esc(f.name)}</b><small>${f === current ? "You are here" : f.yt ? "Tuned feed, with a YouTube channel" : "Tuned feed"}</small></span></button>${f.yt ? `<button class="yt" data-yt="${f.id}" aria-label="Open YouTube as ${esc(f.yt.name)}">${esc(f.yt.name)}<small>on YouTube ↗</small></button>` : ""}</li>`).join("")}
+  const loose = tube.youtube().channels.filter((c) => !inUse().some((f) => f.yt?.key === c.key));
+  const d = dialog("Switch to", `${inUse().length + loose.length > 6 ? `<input class="find" type="search" autofocus placeholder="Find one of ${inUse().length + loose.length}" aria-label="Find an interest">` : ""}
+  <ul class="ids">${inUse().sort((a, b) => b.last - a.last).map((f) => `<li style="${paint(f)}"><button data-to="${f.id}" aria-current="${f === current}"><i aria-hidden="true"></i><span><b>${esc(f.name)}</b><small>${f === current ? "You are here" : f.yt ? "Tuned feed, with a YouTube channel" : "Tuned feed"}</small></span></button>${f.yt ? `<button class="yt" data-yt="${f.id}" aria-label="Open YouTube as ${esc(f.yt.name)}">${esc(f.yt.name)}<small>on YouTube ↗</small></button>` : ""}</li>`).join("")}
   ${loose.map((c, i) => `<li><button data-loose="${i}"><i aria-hidden="true">${face1(c)}</i><span><b>${esc(c.name)}</b><small>${esc([c.handle, c.account].filter(Boolean).join(" · "))}${c.handle || c.account ? " · " : ""}YouTube ↗</small></span></button></li>`).join("")}</ul>
   <div class="sec row wrapped"><button class="line" data-make>New feed</button><button class="line" data-channels>Channels and accounts</button></div>`);
   d.querySelector("[data-channels]").onclick = () => { d.close(); tubeDialog(); }; d.querySelector("[data-make]").onclick = () => { d.close(); newDialog(); };
@@ -723,10 +854,10 @@ function switchDialog() {
 const face1 = (c) => (c.photo ? `<img src="${esc(c.photo)}" alt="" referrerpolicy="no-referrer">` : "");
 /** The YouTube channels somebody keeps, each one press away, on the first screen. Those the extension found, and those named by hand. */
 function channelRow() {
-  const box = document.getElementById("mine"); if (!box) return; const found = tube.youtube().channels, hand = state.feeds.filter((f) => f.yt && !tube.here(f.yt)).map((f) => f.yt).filter((y, i, all) => all.findIndex((x) => x.key === y.key && same(x.name, y.name)) === i), all = [...found, ...hand];
+  const box = document.getElementById("mine"); if (!box) return; const found = tube.youtube().channels, hand = inUse().filter((f) => f.yt && !tube.here(f.yt)).map((f) => f.yt).filter((y, i, all) => all.findIndex((x) => x.key === y.key && same(x.name, y.name)) === i), all = [...found, ...hand];
   box.hidden = !all.length; if (!all.length) return;
-  const feedOf = (c) => state.feeds.filter((f) => f.yt && (c.key ? f.yt.key === c.key : !f.yt.key && same(f.yt.name, c.name)));
-  box.innerHTML = `<h2>Your YouTube channels <button class="inl" data-tube>Manage</button></h2><div class="faces">${all.map((c, i) => { const f = feedOf(c)[0]; return `<button data-face="${i}" style="${f ? paint(f) : ""}" aria-label="Open YouTube as ${esc(c.name)}"><i aria-hidden="true">${face1(c)}</i><span><b>${esc(f?.name || c.name)}</b><small>${c.active ? "On now" : f ? esc(c.name) : esc(c.handle || "YouTube")}</small></span></button>`; }).join("")}</div>`;
+  const feedOf = (c) => inUse().filter((f) => f.yt && (c.key ? f.yt.key === c.key : !f.yt.key && same(f.yt.name, c.name)));
+  box.innerHTML = `<h2>Your YouTube channels <button class="inl" data-tube>Manage</button></h2><div class="faces">${all.map((c, i) => { const f = feedOf(c)[0]; return `<button data-face="${i}" style="${f ? paint(f) : ""}" aria-label="Open YouTube as ${esc(c.name)}"><i aria-hidden="true">${face1(c)}</i><span><b>${esc(c.name)} ↗</b><small>${[c.active ? "On now" : "", f ? `for ${esc(f.name)}` : esc(c.handle || "")].filter(Boolean).join(" · ") || "YouTube"}</small></span></button>`; }).join("")}</div>`;
   box.onclick = (e) => { const c = all[e.target.closest("[data-face]")?.dataset.face]; if (c) tube.openAs(c, "/"); };
 }
 /** One video on its own, for something that belongs to no feed. Opening it teaches nothing, and the address
@@ -743,7 +874,7 @@ async function watchView(id) {
     reached("steered"); draw(); toast(`First in ${f.name} now`, () => { edit(f, () => { unlearn(f, item, 1); f.sent = f.sent.filter((x) => x.id !== item.id); release(f, item.id, Date.now() + 2); }); draw(); });
   };
   const box = app.querySelector(".targets"), form = app.querySelector("form"), as = app.querySelector("[data-as]");
-  const draw = () => { if (!box.isConnected) return; box.innerHTML = [...state.feeds].sort((a, b) => b.last - a.last).map((f) => { const has = f.sent.some((x) => x.id === item.id); return `<button data-save="${f.id}" style="${paint(f)}" ${has || !item.title ? "disabled" : ""}><span>${esc(f.name)}${has ? "<small>Saved</small>" : ""}</span></button>`; }).join(""); box.hidden = !state.feeds.length; form.querySelector("button").disabled = !item.title; };
+  const draw = () => { if (!box.isConnected) return; box.innerHTML = inUse().sort((a, b) => b.last - a.last).map((f) => { const has = f.sent.some((x) => x.id === item.id); return `<button data-save="${f.id}" style="${paint(f)}" ${has || !item.title ? "disabled" : ""}><span>${esc(f.name)}${has ? "<small>Saved</small>" : ""}</span></button>`; }).join(""); box.hidden = !inUse().length; form.querySelector("button").disabled = !item.title; };
   as.redraw = () => { const cs = tube.youtube().channels; as.hidden = !cs.length; as.innerHTML = `<h4>Or watch it on YouTube as</h4><div class="chips">${cs.map((c, i) => `<button class="chip" data-c="${i}">${esc(state.feeds.find((f) => f.yt?.key === c.key)?.name || c.name)} ↗</button>`).join("")}</div>`; };
   box.onclick = (e) => { const f = byId(e.target.closest("[data-save]")?.dataset.save); if (f) save(f); };
   as.onclick = (e) => { const c = tube.youtube().channels[e.target.closest("[data-c]")?.dataset.c]; if (c) tube.openAs(c, `/watch?v=${id}`); };
@@ -769,6 +900,8 @@ document.addEventListener("click", (e) => {
   if ("demo" in s) { demoAt = +s.demo; demo(); document.querySelector(`[data-demo="${demoAt}"]`)?.focus({ preventScroll: true }); return; }
   if ("own" in s) { const t = document.getElementById("ask1").n; t.value = ""; fit(t); mark(); return t.focus(); }
   if ("demoOpen" in s) return openDemo(s.id);
+  if ("arrange" in s) return arrangeDialog();
+  if ("empty" in s) return emptyDialog();
   if ("people" in s) return peopleDialog();
   if ("grow" in s) return growDialog(current);
   if ("growNo" in s) { edit(current, () => { current.grown = keptHere(current).length; }, true); document.querySelectorAll(".grow").forEach((g) => g.remove()); return; }
@@ -787,7 +920,7 @@ document.addEventListener("click", (e) => {
     if (wasPlaying && wasPlaying !== a) { const x = itemsNow.get(wasPlaying.dataset.id), t = document.createElement("template"); t.innerHTML = face(x); wasPlaying.querySelector(".shot")?.replaceWith(t.content.firstElementChild); }
     edit(f, () => { f.profile.done[item.id] = Date.now(); note(f, item, "Played"); }); reached("played"); if (f.typed) reached("typed_played");
     b.outerHTML = `<div class="shot"><iframe src="https://www.youtube-nocookie.com/embed/${encodeURIComponent(s.play)}?autoplay=1&rel=0&playsinline=1&enablejsapi=1" title="${esc(item.title)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>`;
-    a.querySelector("iframe").focus({ preventScroll: true }); tellOnce(a); return;
+    a.querySelector("iframe").focus({ preventScroll: true }); stayWith(a, item, f); tellOnce(a); return;
   }
   if ("out" in s) { edit(f, () => { f.profile.done[item.id] = Date.now(); note(f, item, "Opened"); }); reached("played"); return; }
   if ("send" in s) return sendDialog(a, item);
@@ -817,12 +950,12 @@ document.addEventListener("submit", async (e) => {
   try { const name = await addChannel(draft, u); toast(`Added ${name}`); edit(f, () => { f.channels = draft.channels; f.src = draft.src; }); feedView(f); } catch (x) { er.textContent = x.message; }
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "/" && state.feeds.length > 1 && !e.target.matches("input,textarea,select") && !document.querySelector("dialog[open]")) { e.preventDefault(); return switchDialog(); }
+  if (e.key === "/" && inUse().length > 1 && !e.target.matches("input,textarea,select") && !document.querySelector("dialog[open]")) { e.preventDefault(); return switchDialog(); }
   if (e.target.matches("input,textarea") || document.querySelector("dialog[open]") || !current || current.temp || !/^#f=/.test(location.hash)) return;
   if (e.key.toLowerCase() === "u" && !e.metaKey && !e.ctrlKey && !e.altKey) return void document.querySelector("#toast.on [data-undo]")?.click();
   if (playing) return e.key === "Escape" ? void (location.hash = "") : undefined;
-  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
-  if (step) { const i = state.feeds.indexOf(current); open(state.feeds[(i + step + state.feeds.length) % state.feeds.length].id); }
+  const step = inUse().length && { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (step) { const i = inUse().indexOf(current); open(inUse()[(i + step + inUse().length) % inUse().length].id); }
   if (e.key === "Escape") location.hash = "";
 });
 function route() {
@@ -832,6 +965,7 @@ function route() {
   if (h.startsWith("#a=") || h.startsWith("#k=")) { history.replaceState(0, "", "/feeds"); toWall(); return h[1] === "a" ? importDialog(h.slice(3)) : restoreDialog(h.slice(3)); }
   const w = h.match(/^#w=([\w-]{11})$/)?.[1]; if (w) { current = null; playing = null; token++; return void watchView(w); }
   const f = h.startsWith("#f=") && byId(h.slice(3));
+  if (f?.away) edit(f, () => { f.away = 0; });
   morph(() => {
     if (f) { if (current !== f) kind = "all"; feedView(f); scrollTo(0, 0); return; }
     const from = toWall(); if (h) history.replaceState(0, "", "/feeds");

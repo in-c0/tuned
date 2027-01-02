@@ -244,13 +244,13 @@ discover.get("/intent", async (c) => {
   return c.json({ intent: i && shown(i) }, 200, { "cache-control": i ? "public, max-age=3600" : "no-store" });
 });
 
-/** Where a feed could look next, from what its owner kept. Asked for by a press, never by itself, and not stored. */
+/** Where a feed could look next, from what its owner kept, or, in a feed that began empty, stayed with. Only after they agreed to it, and not stored. */
 discover.post("/next", async (c) => {
   track(c, count(c.env.DB, `discover_next${bot(c)}`));
   const o = await c.req.text().then((t) => (t.length < 6000 ? JSON.parse(t) : {})).catch(() => ({})) as { q?: unknown; kept?: unknown; has?: unknown };
   const texts = (x: unknown, n: number) => (Array.isArray(x) ? x : []).filter((t): t is string => typeof t === "string").map((t) => t.replace(/\s+/g, " ").trim().slice(0, 140)).filter(Boolean).slice(0, n);
   const q = cleanQuery(typeof o.q === "string" ? o.q : ""), kept = texts(o.kept, 12), address = connection(c.req.header("cf-connecting-ip") ?? "");
-  if (!q || kept.length < 2) return c.json({ error: "q and two kept titles required" }, 400);
+  if (kept.length < (q ? 2 : 3)) return c.json({ error: "two kept titles, or three without a sentence, required" }, 400);
   if (!c.env.AI || (address && !(await underDailyLimit(c.env.DB, `next:${address}`, 30))) || !(await underDailyLimit(c.env.DB, "next", 1500))) return c.json({ error: "busy" }, 503);
   const next = await nextFor(q, kept, texts(o.has, 6), c.env);
   return next.length ? c.json({ next }, 200, { "cache-control": "no-store" }) : c.json({ error: "no answer" }, 503);
