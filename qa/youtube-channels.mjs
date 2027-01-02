@@ -47,6 +47,8 @@ const title = (p, re) => p.waitForFunction((s) => new RegExp(s).test(document.qu
 const playing = (p) => p.evaluate(() => { const v = document.querySelector("video"); return !!v && !v.paused; });
 const until = async (fn, what) => { for (let i = 0; i < 120; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail(what); };
 
+// As when somebody presses a video on YouTube. Without this an address counts as a link from elsewhere.
+const FROM = { referer: "https://www.youtube.com/" };
 const t = await ctx.newPage();
 /** A channel gets a feed: what it is for is asked, because its name alone may say nothing. */
 const feedFor = async (n, what) => { await t.locator(".chan").nth(n).locator("select").selectOption("new"); await t.locator("[name=about]").fill(what); await t.getByRole("button", { name: "Make the feed" }).click(); await t.locator(".chan").nth(3).waitFor(); };
@@ -117,7 +119,7 @@ await step("another website cannot make YouTube switch", async () => {
   const n = yt.switches; await y.goto("https://www.youtube.com/robots.txt#tuned=11111111-1111-1111-1111-111111111111"); await y.waitForTimeout(500); assert.equal(yt.switches, n);
 });
 await step("a tab opened in another channel says so, and starts nothing by itself", async () => {
-  await y.goto(`https://www.youtube.com/watch?v=${V1}`); await y.waitForTimeout(400); await until(() => playing(y), "the video never started");
+  await y.goto(`https://www.youtube.com/watch?v=${V1}`, FROM); await y.waitForTimeout(400); await until(() => playing(y), "the video never started");
   const z = await ctx.newPage(); yt.active = "333"; await z.goto("https://www.youtube.com/"); await z.waitForTimeout(500); await z.close(); await y.bringToFront(); await y.waitForTimeout(200); await shot(y, "9-moved");
   await y.evaluate(() => { const v = document.querySelector("video"); v.pause(); v.play().catch(() => {}); }); await y.waitForTimeout(300); assert.equal(await playing(y), false, "a new video started in the other channel"); await shot(y, "9b-asked");
   await y.keyboard.press("Enter"); await until(async () => yt.active === "222" && await playing(y).catch(() => false), "it did not switch back and go on"); await title(y, /as 222/);
@@ -125,6 +127,22 @@ await step("a tab opened in another channel says so, and starts nothing by itsel
 await step("choosing the channel YouTube is already on reloads a page that was opened in another", async () => {
   const z = await ctx.newPage(); yt.active = "333"; await z.goto("https://www.youtube.com/"); await z.waitForTimeout(400); await z.close(); await y.bringToFront();
   await y.keyboard.press("Alt+w"); await y.waitForTimeout(150); await y.keyboard.press("ArrowDown"); await y.keyboard.press("Enter"); await title(y, /as 333/);
+});
+await step("a link from elsewhere is stopped until it is said where it belongs", async () => {
+  yt.active = "222"; const k = await ctx.newPage(); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await k.waitForTimeout(900); assert.equal(await playing(k), false, "it played before anybody chose"); await shot(k, "15-from-elsewhere");
+  await k.reload(); await k.waitForTimeout(900); assert.equal(await playing(k), false, "loading it again was taken for an answer"); await k.goto("https://www.youtube.com/"); await k.goto(`https://www.youtube.com/watch?v=${V1}`, FROM); await until(() => playing(k), "it asked again on a way through YouTube"); await k.reload(); await until(() => playing(k), "a reload after that asked again");
+  await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await k.waitForTimeout(900); assert.equal(await playing(k), false); await k.mouse.click(1100, 300); await k.keyboard.press("k"); await k.keyboard.press("f"); assert.equal(await k.evaluate(() => !!document.fullscreenElement), false);
+  await k.keyboard.press("Enter"); await until(() => playing(k), "the channel that is on did not play it"); await title(k, /as 222/);
+  await k.reload(); await k.waitForTimeout(700); await until(() => playing(k), "a reload asked again");
+  const last = async (n) => { await k.keyboard.press("ArrowUp"); for (let i = 1; i < n; i++) await k.keyboard.press("ArrowUp"); await k.keyboard.press("Enter"); };
+  await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V2}`); await k.waitForTimeout(900); await last(2); await k.waitForURL(`https://justtuned.com/feeds#w=${V2}`); await k.getByText("A quiet room").waitFor(); assert.equal(yt.active, "222");
+  await k.goto(`https://www.youtube.com/watch?v=${V2}`, { referer: "https://mail.example/" }); await k.waitForTimeout(900); await k.keyboard.press("Escape"); await k.waitForTimeout(300); assert.equal(await playing(k), false, "Escape let it play");
+  await k.keyboard.press("ArrowDown"); await k.keyboard.press("Enter"); await until(async () => yt.active === "333", "it did not change channel"); await k.waitForURL(`**/watch?v=${V2}`); await title(k, /as 333/); await until(() => playing(k), "it did not play in the chosen channel");
+  { const b = await k.evaluate(() => JSON.parse(sessionStorage.getItem("tuned.back"))); assert.equal(b.url, "/", "going back would play the link in the channel it was kept out of"); }
+  await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await k.waitForTimeout(900); await last(1); await until(() => playing(k), "declining did not play it");
+  await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await until(() => playing(k), "it asked after being told not to"); await k.keyboard.press("Alt+w"); await k.waitForTimeout(200); await shot(k, "17-mistake");
+  { const o = await ctx.newPage(); yt.active = "222"; await o.goto("https://www.youtube.com/"); await o.waitForTimeout(400); await o.close(); yt.active = "444"; } // moved twice, the second time unseen
+  await k.bringToFront(); await k.keyboard.press("Escape"); await k.keyboard.press("Alt+w"); await k.waitForTimeout(200); await last(3); await k.waitForURL("**/feed/history"); await title(k, /as 333/); await k.close(); yt.active = "222";
 });
 await step("watching privately changes no feed; saving changes only the one chosen", async () => {
   const before = await t.evaluate(() => localStorage.getItem("tuned.feeds.v1")), w = await ctx.newPage();
@@ -137,14 +155,14 @@ await step("watching privately changes no feed; saving changes only the one chos
 const learned = () => t.evaluate(() => JSON.parse(localStorage.getItem("tuned.feeds.v1")).feeds.map((f) => [f.yt?.name, f.lessons.filter((l) => l.a && !l.x).map((l) => l.k.split("|")[0])]));
 const count = async (name) => (await learned()).find(([n]) => n === name)[1].length, total = async () => (await learned()).reduce((n, [, l]) => n + l.length, 0);
 await step("watching on YouTube teaches nothing until a feed is told it may, and then only the feed of that channel", async () => {
-  yt.active = "222"; await t.goto("https://justtuned.com/"); await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(7000); assert.equal(await total(), 0, "it learned without being told");
+  yt.active = "222"; await t.goto("https://justtuned.com/"); await y.goto(`https://www.youtube.com/watch?v=${V3}`, FROM); await y.waitForTimeout(7000); assert.equal(await total(), 0, "it learned without being told");
   const id = await t.evaluate(() => JSON.parse(localStorage.getItem("tuned.feeds.v1")).feeds.find((f) => f.yt?.name === "qubits at night").id);
   await t.goto(`https://justtuned.com/feeds#f=${id}`); await t.reload(); await t.locator(".tools [data-algo]").click(); await t.locator("[data-ytl]").click(); await shot(t, "12-may-learn"); await t.keyboard.press("Escape"); await t.waitForTimeout(400);
-  yt.active = "333"; await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(7000); assert.equal(await total(), 0, "watching in another channel taught a feed");
-  yt.active = "222"; await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(6000); await shot(y, "13-learned"); await until(async () => await count("qubits at night") === 1, "half watched in its channel, and the feed did not learn"); assert.equal(await total(), 1);
+  yt.active = "333"; await y.goto(`https://www.youtube.com/watch?v=${V3}`, FROM); await y.waitForTimeout(7000); assert.equal(await total(), 0, "watching in another channel taught a feed");
+  yt.active = "222"; await y.goto(`https://www.youtube.com/watch?v=${V3}`, FROM); await y.waitForTimeout(6000); await shot(y, "13-learned"); await until(async () => await count("qubits at night") === 1, "half watched in its channel, and the feed did not learn"); assert.equal(await total(), 1);
 });
 await step("what was just learned is said on YouTube, and taken back there", async () => {
-  await y.goto(`https://www.youtube.com/watch?v=${V4}`); await until(async () => await count("qubits at night") === 2, "the second one was not learned"); await shot(y, "14-forget");
+  await y.goto(`https://www.youtube.com/watch?v=${V4}`, FROM); await until(async () => await count("qubits at night") === 2, "the second one was not learned"); await shot(y, "14-forget");
   let hit = false; for (let x = 120; x < 620 && !hit; x += 24) { await y.mouse.click(x, 800 - 90); await y.waitForTimeout(80); hit = await count("qubits at night") === 1; } assert.ok(hit, "Forget it on YouTube did nothing");
 });
 const held = () => ctx.serviceWorkers()[0].evaluate(() => chrome.storage.local.get(["interests", "stayed", "unstayed"]));
@@ -161,25 +179,25 @@ await step("the yes belongs to one channel: another channel, an archived feed or
 });
 await step("dragging along the bar is not watching, and two Tuned tabs learn a thing once", async () => {
   const before = await total(), t2 = await ctx.newPage(); await t2.goto(t.url()); await t2.waitForTimeout(500);
-  await y.goto(`https://www.youtube.com/watch?v=${V5}`); await y.evaluate(async () => { const v = document.querySelector("video"); v.pause(); for (let i = 0; i < 9; i++) { v.currentTime = i; await new Promise((r) => setTimeout(r, 120)); } v.pause(); }); await y.waitForTimeout(600); assert.equal(await total(), before, "dragging counted as watching");
-  await y.goto(`https://www.youtube.com/watch?v=${V5}`); await until(async () => await total() > before, "it was not learned"); await y.waitForTimeout(600); assert.equal(await total(), before + 1, "two tabs learned it twice"); await t2.close(); assert.deepEqual((await held()).stayed, []);
+  await y.goto(`https://www.youtube.com/watch?v=${V5}`, FROM); await y.evaluate(async () => { const v = document.querySelector("video"); v.pause(); for (let i = 0; i < 9; i++) { v.currentTime = i; await new Promise((r) => setTimeout(r, 120)); } v.pause(); }); await y.waitForTimeout(600); assert.equal(await total(), before, "dragging counted as watching");
+  await y.goto(`https://www.youtube.com/watch?v=${V5}`, FROM); await until(async () => await total() > before, "it was not learned"); await y.waitForTimeout(600); assert.equal(await total(), before + 1, "two tabs learned it twice"); await t2.close(); assert.deepEqual((await held()).stayed, []);
   await t.evaluate((v) => { const s = JSON.parse(localStorage.getItem("tuned.feeds.v1")); window.__n = s.feeds.flatMap((f) => f.lessons).filter((l) => l.k.includes(v)).length; }, V5);
 });
 await step("off in one Tuned tab is off, whatever another tab said before; and a copy of a feed has no yes of its own", async () => {
   const t2 = await ctx.newPage(), press = async (p, want) => { await p.bringToFront(); await p.locator(".tools [data-algo]").click(); if ((await p.locator("[data-ytl]").getAttribute("aria-checked")) !== String(want)) await p.locator("[data-ytl]").click(); await p.keyboard.press("Escape"); await p.waitForTimeout(300); };
   await press(t, false); await t2.goto(t.url()); await t2.waitForTimeout(500); await press(t2, true); assert.equal(await told("Qubits at night"), true); await press(t, false); assert.equal(await told("Qubits at night"), false, "it was switched off and the extension was not told");
-  await press(t, true); await t2.close(); await t.bringToFront(); const here = t.url(); await t.locator(".tools [data-algo]").click(); await t.locator("[data-a=dup]").click(); await t.waitForTimeout(400); assert.equal(await told("Qubits at night 2"), false, "a copy learned without being told"); await t.locator(".tools [data-algo]").click(); await t.locator("[data-a=del]").click(); await t.locator("[data-a=del]").click(); await t.waitForTimeout(600); await t.goto(here); await t.waitForTimeout(300);
+  await press(t, true); await t2.close(); await t.bringToFront(); const here = t.url(); await t.locator(".tools [data-algo]").click(); await t.locator(".adv summary").click(); await t.locator("[data-a=dup]").click(); await t.waitForTimeout(400); assert.equal(await told("Qubits at night 2"), false, "a copy learned without being told"); await t.locator(".tools [data-algo]").click(); await t.locator("[data-a=del]").click(); await t.locator("[data-a=del]").click(); await t.waitForTimeout(600); await t.goto(here); await t.waitForTimeout(300);
 });
 await step("the next video without a page load: the old film counts for nothing, and a slow start counts", async () => {
-  const before = await total(); await y.goto("https://www.youtube.com/watch?v=" + V6); await y.waitForTimeout(1500);
+  const before = await total(); await y.goto("https://www.youtube.com/watch?v=" + V6, FROM); await y.waitForTimeout(1500);
   await y.evaluate((v) => history.pushState(0, "", `/watch?v=${v}`), V7); await y.waitForTimeout(6000); assert.equal(await total(), before, "the old film was counted for the new address");
   await y.evaluate(async () => { const v = document.querySelector("video"); const b = await (await fetch(v.src)).blob(); v.autoplay = false; v.pause(); v.src = URL.createObjectURL(b); v.load(); await new Promise((r) => setTimeout(r, 3000)); await v.play(); }); await until(async () => await total() === before + 1, "a video that started late never counted");
   assert.ok((await learned()).some(([, l]) => l.includes(`yt:${V7}`)) && !(await learned()).some(([, l]) => l.includes(`yt:${V6}`)));
 });
 await step("with Tuned closed it waits on this computer, and turned off it stops", async () => {
-  const at = t.url(); await t.goto("about:blank"); await y.goto(`https://www.youtube.com/watch?v=${V4}`); await y.waitForTimeout(7000); await t.goto(at); await until(async () => await count("qubits at night") === 4, "what was watched meanwhile did not arrive");
+  const at = t.url(); await t.goto("about:blank"); await y.goto(`https://www.youtube.com/watch?v=${V4}`, FROM); await y.waitForTimeout(7000); await t.goto(at); await until(async () => await count("qubits at night") === 4, "what was watched meanwhile did not arrive");
   await t.locator(".tools [data-algo]").click(); await t.locator("[data-ytl]").click(); await t.keyboard.press("Escape"); await t.waitForTimeout(300); await t.locator(".tools [data-algo]").click(); await t.locator("[data-a=unwatch]").click(); await t.waitForTimeout(500); assert.equal(await total(), 0, "Forget left something");
-  await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(7000); await t.reload(); await t.waitForTimeout(600); assert.equal(await total(), 0, "it went on learning after it was turned off");
+  await y.goto(`https://www.youtube.com/watch?v=${V3}`, FROM); await y.waitForTimeout(7000); await t.reload(); await t.waitForTimeout(600); assert.equal(await total(), 0, "it went on learning after it was turned off");
 });
 await step("what somebody already has: read only when pressed, looked through, and only what was ticked goes into a feed", async () => {
   const sent = []; ctx.on("request", (r) => r.url().startsWith("https://justtuned.com/api/") && sent.push(r.url() + (r.postData() || "")));

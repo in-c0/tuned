@@ -132,6 +132,7 @@ def pick_starter(page, name):
     i = page.evaluate("n => [...document.querySelectorAll('[data-i]')].findIndex(e => e.innerText.split('\\n').some(l => l.trim().toLowerCase() === n))", name.lower())
     need(i >= 0, f"the first screen has no starter called {name}")
     page.locator("[data-i]").nth(i).click()
+    need(wait_until(lambda: feed(page, name), 8, page=page), f"pressing {name} made no feed")
 
 
 def type_interest(page, name):
@@ -142,28 +143,17 @@ def type_interest(page, name):
     page.wait_for_timeout(400)
 
 
-def go(page, names):
-    btn = page.locator("#go")
-    need(btn.count() and btn.is_enabled(), "after choosing interests the start button is missing or still disabled")
-    btn.click()
-    wait_until(lambda: all(feed(page, n) for n in names), 8, page=page)
-    have = [f.get("name") for f in state(page)["feeds"]]
-    missing = [n for n in names if not feed(page, n)]
-    need(not missing, f"after Start, {', '.join(missing)} did not become a feed; the feeds are {have}")
-
-
 def start(page, starters=(), typed=()):
     first_visit(page)
-    for n in starters:
+    # One press or one sentence makes a feed and opens it. Everything after the first is added from the wall.
+    for n in starters[:1]:
         pick_starter(page, n)
-    for n in typed[:1]:
-        type_interest(page, n)
-    # Whoever writes an interest and presses Enter has it at once. Only chosen starters wait for the button.
-    if starters and not all(feed(page, n) for n in [*starters, *typed[:1]]):
-        go(page, [*starters, *typed[:1]])
-    for n in typed[:1]:
-        need(wait_until(lambda: feed(page, n), 8, page=page), f"typing {n} and pressing Enter made no feed")
-    for n in typed[1:]:
+    if not starters:
+        for n in typed[:1]:
+            type_interest(page, n)
+            need(wait_until(lambda: feed(page, n), 8, page=page), f"typing {n} and pressing Enter made no feed")
+    rest = [*starters[1:], *(typed if starters else typed[1:])]
+    for n in rest:
         add_from_wall(page, n)
 
 
@@ -262,6 +252,8 @@ def gone(page, cid, seconds=4):
 def algo_open(page):
     page.locator("[data-algo]:visible").first.click()
     d = page.locator("dialog[open]")
+    if not d.locator(".adv[open]").count():
+        d.locator(".adv summary").click()
     d.locator("[data-dial]").first.wait_for()
     return d
 

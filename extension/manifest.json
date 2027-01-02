@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tuned for YouTube",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Open any video in the YouTube channel it belongs to. Switches between the channels you are already signed in to.",
   "minimum_chrome_version": "116",
   "icons": { "128": "icon-128.png" },

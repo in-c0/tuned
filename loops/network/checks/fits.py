@@ -29,10 +29,11 @@ def check(browser):
     first_visit(page)
     tiles = page.locator("[data-i]")
     n = min(tiles.count(), 14 - len(LONG))
-    for i in range(n):
-        tiles.nth(i).click()
-    page.locator("#go").click()
-    need(wait_until(lambda: len(state(page)["feeds"]) >= n, 6, page=page), "Start made no feeds")
+    names = [tiles.nth(i).inner_text().strip() for i in range(n)]
+    tiles.first.click()
+    for x in names[1:]:
+        add_from_wall(page, x)
+    need(wait_until(lambda: len(state(page)["feeds"]) >= n, 6, page=page), "pressing subjects made no feeds")
     for x in LONG:
         add_from_wall(page, x)
     need(len(state(page)["feeds"]) == 14, f"14 interests were chosen, {len(state(page)['feeds'])} exist")

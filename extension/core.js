@@ -49,7 +49,7 @@
   }
   /** The channel YouTube says is on. When it marks none, or several, that is not known. */
   const activeOf = (list) => { const on = list.filter((c) => c.active); return on.length === 1 ? on[0] : null; };
-  const videoOf = (href) => { let u; try { u = new URL(href, YT); } catch { return null; } const v = u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/shorts\/([^/]+)/)?.[1]; return u.origin === YT && /^[\w-]{11}$/.test(v || "") ? v : null; };
+  const videoOf = (href) => { let u; try { u = new URL(href, YT); } catch { return null; } const v = u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/(?:shorts|live)\/([^/]+)/)?.[1]; return u.origin === YT && /^[\w-]{11}$/.test(v || "") ? v : null; };
   /** The interest a video plainly belongs to when it is not the one that is on, or null. Said only when one other channel's words or makers are in it and
    *  the channel that is on has none: a wrong hint costs more than none. Words it only learned ("small", "hand") are never enough without one of the subject itself. */
   function belongs(about, interests, key) {
