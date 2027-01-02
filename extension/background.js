@@ -1,7 +1,7 @@
 // Opens tabs for the Tuned page. An errand is known only by a one-time number kept here, so no website can
 // make YouTube change channel by linking to it. robots.txt is the lightest page on youtube.com: nothing
 // plays there and nothing is recommended, so it is a safe place to change channel before a video opens.
-const TUNED = /^https:\/\/(www\.)?justtuned\.com\/feeds/;
+const TUNED = /^https:\/\/(www\.)?justtuned\.com\/(feeds|\?|#|$)/;
 chrome.runtime.onMessage.addListener((m, sender, reply) => {
   if (sender.id !== chrome.runtime.id) return;
   (async () => {

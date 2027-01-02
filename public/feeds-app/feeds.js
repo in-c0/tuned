@@ -136,6 +136,20 @@ function load(f) {
 let filter = "", wallAt = 0;
 const top = `<header class="top"><a class="mark" href="/">tuned.</a>`;
 const small = `<p class="note small"><a href="/privacy">What leaves your browser</a> · <a href="/reading">What people are reading</a></p>`;
+/** One video as a picture to step into. The first of a page is big, and asks for the big picture where there is one. */
+const pic = (i, attrs, tag = "", big = false) => `<button class="pic${big ? " lead1" : ""}" ${attrs} data-id="${esc(i.id)}"><img src="${esc(big ? i.thumb.replace("hqdefault", "maxresdefault") : i.thumb)}" alt="" ${big ? `data-small="${esc(i.thumb)}"` : 'loading="lazy"'}><span>${tag}<b>${esc(i.title)}</b><small>${esc([i.by, i.seconds ? `${Math.round(i.seconds / 60)} min` : "", i.at && i.at.slice(0, 4)].filter(Boolean).join(" · "))}</small></span></button>`;
+// YouTube answers a missing big picture with a grey one 120 wide.
+document.addEventListener("load", (e) => { const m = e.target; if (m.dataset?.small && m.naturalWidth <= 120) { m.src = m.dataset.small; delete m.dataset.small; } }, true);
+document.addEventListener("error", (e) => { const m = e.target; if (m.dataset?.small) { m.src = m.dataset.small; delete m.dataset.small; } }, true);
+const blanks = (n) => `<div class="pic lead1 skel"></div>${'<div class="pic skel"></div>'.repeat(n - 1)}`;
+/** What people point at on their own sites, newest first, one from each. */
+const readingBox = `<section class="reads" id="reads" hidden><h2>People are reading</h2><ul></ul><a class="inl" href="/reading">All of them</a></section>`;
+async function reads() {
+  const box = document.getElementById("reads"); if (!box) return;
+  try { const r = await fetch("/api/people?ref=b:kottke,b:waxy,b:longreads,b:letters,b:willison,b:quarks"), seen = new Set(); if (!r.ok) return;
+    const l = (await r.json()).items.sort((a, b) => (b.picked || "").localeCompare(a.picked || "")).filter((i) => !seen.has(i.via) && seen.add(i.via)).slice(0, 4); if (!l.length || !box.isConnected) return;
+    box.querySelector("ul").innerHTML = l.map((i) => `<li><a href="${esc(i.url)}" target="_blank" rel="noopener noreferrer"><b>${esc(i.title)}</b><small>${esc(i.source)}, found by ${esc(i.via)}</small></a></li>`).join(""); box.hidden = false; } catch { /* the page does without */ }
+}
 const quiet = () => { try { return localStorage.getItem("tuned.today") === "no"; } catch { return false; } };
 const tile = (f) => `<button class="tile${/\S{12}/.test(f.name) ? " long" : ""}" data-open="${f.id}" style="${paint(f)};view-transition-name:f-${f.id}"><b>${esc(f.name)}</b><img class="peek" alt="" hidden><span class="n"></span></button>`;
 const newTile = `<button class="tile plain" data-new><b>New interest</b><span class="plus" aria-hidden="true">+</span></button>`;
@@ -146,15 +160,16 @@ function wall() {
   if (!state.feeds.length) return welcome();
   const used = state.feeds.some((f) => f.log.length), many = state.feeds.length > 8;
   app.innerHTML = `<div class="wrap">${top}<nav><button class="quiet" data-keep>${store.isKept() ? "Kept" : `Keep<span class="wide">&nbsp;my feeds</span>`}</button><button class="quiet" data-tube>YouTube<span class="wide">&nbsp;channels</span></button><button class="quiet" data-people>Follow<span class="wide">&nbsp;others</span></button></nav></header>
-  <h1 tabindex="-1">What are you curious about today?</h1>
+  <h1 class="one" tabindex="-1">What are you curious about today?</h1>
+  <section class="mine" id="mine" hidden></section>
   ${used && !store.isKept() ? keepNote() : ""}
   ${many ? `<input class="find" type="search" placeholder="Find one of your ${state.feeds.length} interests" aria-label="Find an interest" value="${esc(filter)}">` : ""}
-  ${state.feeds.length > 1 && !quiet() ? `<section class="today" id="today"><h2>Today, one from each <button class="inl" data-no-today>Hide</button></h2><div class="strip">${'<div class="mini skel"></div>'.repeat(Math.min(6, state.feeds.length))}</div></section>` : ""}
+  ${!quiet() ? `<section class="today" id="today"><div class="mosaic">${blanks(9)}</div><p class="note">${state.feeds.length > 1 ? "Today’s picks from your feeds" : "Today’s picks"}. Others tomorrow. <button class="inl" data-no-today>Hide</button></p></section>` : ""}
   <div class="wall">${many ? newTile : ""}${state.feeds.map(tile).join("")}
   ${many ? "" : newTile}
-  <button class="tile plain" data-surprise><b>Surprise me</b><span class="n">Something you never asked for</span></button></div>${small}</div>`;
+  <button class="tile plain" data-surprise><b>Surprise me</b><span class="n">Something you never asked for</span></button></div>${readingBox}${small}</div>`;
   const apply = () => app.querySelectorAll("[data-open]").forEach((t) => { t.hidden = many && !byId(t.dataset.open)?.name.toLowerCase().includes(filter.toLowerCase()); });
-  today();
+  today(); reads(); channelRow();
   const fi = app.querySelector(".find"); if (fi) { fi.oninput = () => { filter = fi.value; apply(); }; apply(); }
   // Tiles fill in as they scroll into view, so a wall of a hundred does not fire a hundred requests.
   const io = new IntersectionObserver((es) => es.forEach(async (e) => {
@@ -177,16 +192,18 @@ let picks = [];
 function welcome() {
   document.title = "Tuned — Your interests. Your algorithms.";
   app.innerHTML = `<div class="wrap first">${top}<nav><button class="quiet" data-people>Follow others</button></nav></header>
-  <h1 tabindex="-1">Your interests. Your algorithms.</h1>
-  <p class="sub">Say what you are curious about. It gets its own feed, and only you teach it.</p>
-  <form class="type"><input name="n" maxlength="200" list="topics" autocomplete="off" autocapitalize="off" enterkeyhint="done" placeholder="In your own words" aria-label="What should this feed bring you?"><button class="big">Add</button></form>${suggestions}
-  <section class="demo" id="demo" aria-label="Feeds other sentences made"></section>
-  <p class="note">Already switching between YouTube channels to keep them apart? <button data-tube>Bring them here</button></p>
+  <h1 class="tag" tabindex="-1">Your interests. Your algorithms.</h1>
+  <form class="ask" id="ask1"><div class="tabs" role="group" aria-label="Examples">${DEMOS.map((d, n) => `<button type="button" data-demo="${n}">${esc(d.name)}</button>`).join("")}<button type="button" data-own>Yours</button></div>
+  <label><span>Show me</span><textarea name="n" rows="1" maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="go" spellcheck="false" placeholder="what you are curious about, in your own words" aria-label="What should this feed bring you?"></textarea></label>
+  <div class="go1"><button class="big">Make this feed</button><button type="button" class="line" data-tube>I already keep several YouTube channels</button><p>Only you teach it. Free, no account.</p></div></form>
+  <section class="mine" id="mine" hidden></section>
+  <section class="demo" id="demo" aria-label="What that sentence brings"></section>
+  ${readingBox}
   <h2 class="or">Or begin with one of these</h2>
   <div class="wall" id="picks"></div>
   ${small}
   <div class="dock" hidden><button class="big" id="go" disabled></button></div></div>`;
-  demo();
+  demo(); reads(); channelRow();
   const go = document.getElementById("go"), grid = document.getElementById("picks"), form = app.querySelector("form");
   const isOn = (n) => picks.some((p) => same(p.name, n));
   const show = () => {
@@ -196,49 +213,61 @@ function welcome() {
   };
   const toggle = (n) => { picks = isOn(n) ? picks.filter((p) => !same(p.name, n)) : [make(n, picks), ...picks]; };
   grid.onclick = (e) => { const b = e.target.closest("[data-name]"); if (!b) return; e.stopPropagation(); toggle(b.dataset.name); show(); [...grid.children].find((x) => x.dataset.name === b.dataset.name)?.focus(); };
-  const take = () => { const n = form.n.value.trim(); if (!n) return false; if (!isOn(n)) { toggle(n); typed(picks[0]); } form.reset(); show(); reached("typed"); return true; };
-  // Somebody who wrote a whole sentence has said what they came for.
-  form.onsubmit = (e) => { e.preventDefault(); const alone = !picks.length; if (take() && alone && picks[0].query.trim().split(/\s+/).length > 3) go.click(); };
-  // A word still in the box when Start is pressed was meant.
-  form.n.oninput = () => { if (form.n.value.trim()) { go.parentElement.hidden = false; go.disabled = false; go.textContent = `Start with “${form.n.value.trim().slice(0, 24)}”`; } else show(); };
+  const own = () => { const n = form.n.value.trim(); return n && !DEMOS.some((d) => d.q === n) ? n : ""; };
+  const take = () => { const n = own(); if (!n) return false; if (!isOn(n)) { toggle(n); typed(picks[0]); } form.n.value = ""; fit(form.n); show(); reached("typed"); return true; };
+  // Whoever wrote something and pressed the button has said what they came for. An example left as it is becomes theirs.
+  form.onsubmit = (e) => { e.preventDefault(); const alone = !picks.length; if (!form.n.value.trim()) return form.n.focus(); if (!own()) { const f = demoFeed(DEMOS.findIndex((d) => d.q === form.n.value.trim())); delete f.temp; demoFeeds.clear(); store.add(f); warnIfBlocked(); reached("started"); return open(f.id); } if (take() && alone) go.click(); };
+  form.n.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); form.requestSubmit(); } };
+  form.n.onfocus = () => { if (!own()) form.n.select(); };
+  form.n.oninput = () => { fit(form.n); mark(); };
   go.onclick = () => { take(); if (!picks.length) return; const mine = picks; picks = []; store.add(...mine); warnIfBlocked(); reached("started"); if (mine.length === 1) open(mine[0].id); else { morph(wall); scrollTo(0, 0); } };
   show();
 }
 
-/** One thing from each interest, another one tomorrow. What came out since the last visit goes first; otherwise the day picks among the best few. */
+/** Nine things to begin the day with, from every interest in turn, others tomorrow. What came out since the last visit goes first; otherwise
+ *  the day picks among the best. Nothing already watched or turned down comes back: rank leaves it out. */
 function today() {
-  const box = document.getElementById("today"); if (!box) return; const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5), slots = [...box.querySelectorAll(".mini")];
-  [...state.feeds].sort((a, b) => b.last - a.last).slice(0, slots.length).forEach(async (f, n) => {
-    const at = slots[n];
+  const box = document.querySelector("#today .mosaic"); if (!box) return; const day = Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5), feeds = [...state.feeds].sort((a, b) => b.last - a.last).slice(0, 9), each = Math.ceil(9 / feeds.length);
+  const got = feeds.map(() => null); let left = feeds.length;
+  const show = () => {
+    const all = Array.from({ length: each }, (_, k) => got.flatMap((g) => g?.[k] ? [g[k]] : [])).flat(), ids = new Set(), l = all.filter((x) => !ids.has(x.item.id) && ids.add(x.item.id)).sort((a, b) => b.fresh - a.fresh).slice(0, 9); if (!box.isConnected) return;
+    if (!l.length) { if (!left) box.parentElement.remove(); return; }
+    box.innerHTML = l.map((x, n) => pic(x.item, `data-today="${x.f.id}" style="${paint(x.f)}"`, feeds.length > 1 || x.fresh ? `<i>${feeds.length > 1 ? esc(x.f.name) : ""}${x.fresh ? `${feeds.length > 1 ? " · " : ""}new` : ""}</i>` : "", n === 0)).join("") + (left ? '<div class="pic skel"></div>'.repeat(Math.max(0, 9 - l.length)) : "");
+  };
+  let clock; feeds.forEach(async (f, n) => {
     try {
-      const r = rank(f, (await load(f)).items, Date.now(), [], f.last).filter((x) => x.item.kind === "video" && !x.item.sent), fresh = f.last && r.slice(0, 20).find((x) => Date.parse(x.item.picked || x.item.at || 0) > f.last), best = r.slice(0, 5);
-      const x = fresh || best[(day + [...f.id].reduce((s, c) => s + c.charCodeAt(0), 0)) % best.length]; if (!x) throw 0;
-      const t = document.createElement("template"); t.innerHTML = `<button class="mini" data-today="${f.id}" data-id="${esc(x.item.id)}" style="${paint(f)}"><img src="${esc(x.item.thumb.replace("hqdefault", "mqdefault"))}" alt="" loading="lazy"><i>${esc(f.name)}${fresh ? " · new" : ""}</i><b>${esc(x.item.title)}</b></button>`;
-      at.replaceWith(t.content.firstElementChild);
-    } catch { at.remove(); if (!box.querySelector(".mini")) box.remove(); }
+      const r = rank(f, (await load(f)).items, Date.now(), [], f.last).filter((x) => x.item.kind === "video" && !x.item.sent), isNew = (x) => !!f.last && Date.parse(x.item.picked || x.item.at || 0) > f.last, news = r.slice(0, 20).filter(isNew), best = r.slice(0, 4 + each * 2).filter((x) => !isNew(x)), at = (day + [...f.id].reduce((a, c) => a + c.charCodeAt(0), 0)) % Math.max(1, best.length);
+      got[n] = [...news, ...best.slice(at), ...best.slice(0, at)].slice(0, each).map((x) => ({ f, item: x.item, fresh: isNew(x) }));
+    } catch { got[n] = []; }
+    // All at once or after a second, so the page does not reshuffle under a finger with every answer.
+    left--; clearTimeout(clock); if (!left) show(); else if (!box.dataset.shown) clock = setTimeout(() => { box.dataset.shown = 1; show(); }, 1200);
   });
 }
 
 // ---------- somebody's sentence, answered ----------
 /** What was tapped to get into a feed leads it, until the wall is seen again. */
-let lead = [];
+let lead = [], autoplay = "";
 let demoAt = 0; const demoFeeds = new Map();
 const demoFeed = (n) => { if (!demoFeeds.has(n)) { const d = DEMOS[n], f = make(d.q, []); Object.assign(f, { name: d.name, color: d.color, temp: true }); demoFeeds.set(n, f); } return demoFeeds.get(n); };
-/** Seeing one sentence become one world, and the next another, says what this is better than words do. */
+const fit = (t) => { t.style.height = "auto"; t.style.height = `${t.scrollHeight}px`; };
+/** Which example is in the box, or that it is the visitor's own. */
+function mark() { const form = document.getElementById("ask1"); if (!form) return; const n = DEMOS.findIndex((d) => d.q === form.n.value.trim()); form.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", "own" in b.dataset ? n < 0 : +b.dataset.demo === n)); }
+/** One sentence, and under it what it brings. Another sentence, and everything under it is another world: that says what this is better than words about it. */
 function demo() {
-  const box = document.getElementById("demo"); if (!box) return; const f = demoFeed(demoAt);
-  box.style.cssText = paint(f);
-  box.innerHTML = `<div class="tabs" role="group" aria-label="Examples">${DEMOS.map((d, n) => `<button data-demo="${n}" aria-pressed="${n === demoAt}">${esc(d.name)}</button>`).join("")}</div><p class="wish">“${esc(DEMOS[demoAt].q)}”</p><div class="strip" aria-busy="true">${'<div class="mini skel"></div>'.repeat(4)}</div><button class="big" data-demo-open>Open this feed</button>`;
-  const mine = demoAt, strip = box.querySelector(".strip"), on = () => strip.isConnected && mine === demoAt;
-  box.querySelector("[aria-pressed=true]").scrollIntoView({ block: "nearest", inline: "center" });
-  load(f).then(({ items }) => { if (!on()) return; const r = rank(f, items).filter((x) => x.item.kind === "video").slice(0, 8); if (!r.length) throw 0; strip.removeAttribute("aria-busy");
-    strip.innerHTML = r.map(({ item: i }) => `<button class="mini" data-demo-open data-id="${esc(i.id)}"><img src="${esc(i.thumb.replace("hqdefault", "mqdefault"))}" alt="" loading="lazy"><b>${esc(i.title)}</b><small>${esc([i.by, i.at && i.at.slice(0, 4)].filter(Boolean).join(" · "))}</small></button>`).join("");
-    if (demoAt + 1 < DEMOS.length) load(demoFeed(demoAt + 1)).catch(() => {});
-  }).catch(() => { if (on()) { strip.removeAttribute("aria-busy"); strip.innerHTML = `<p class="lead">This example did not load. Yours may.</p>`; } });
+  const box = document.getElementById("demo"), form = document.getElementById("ask1"); if (!box) return; const f = demoFeed(demoAt), mine = demoAt, on = () => box.isConnected && mine === demoAt;
+  form.style.cssText = box.style.cssText = paint(f); form.n.value = DEMOS[demoAt].q; fit(form.n); mark();
+  const tab = form.querySelector(`[data-demo="${demoAt}"]`), bar = tab.parentElement; bar.scrollTo({ left: tab.offsetLeft - 18, behavior: calm.matches ? "auto" : "smooth" });
+  box.setAttribute("aria-busy", "true"); box.innerHTML = `<div class="mosaic">${blanks(9)}</div>`;
+  load(f).then(({ items }) => { if (!on()) return; const r = rank(f, items).filter((x) => x.item.kind === "video").slice(0, 9); if (!r.length) throw 0; box.removeAttribute("aria-busy");
+    box.innerHTML = `<div class="mosaic">${r.map((x, n) => pic(x.item, "data-demo-open", "", n === 0)).join("")}</div>`;
+    const next = DEMOS[demoAt + 1] && demoFeed(demoAt + 1); if (next) load(next).catch(() => {});
+  }).catch(() => { if (on()) { box.removeAttribute("aria-busy"); box.innerHTML = `<p class="lead">This example did not load. Yours may.</p>`; } });
 }
-function openDemo(id) { const f = demoFeed(demoAt); kind = "all"; lead = [f.id, id]; history.pushState(0, "", "#look"); feedView(f); scrollTo(0, 0); }
+function openDemo(id) { const f = demoFeed(demoAt); kind = "all"; lead = [f.id, id]; autoplay = id || ""; history.pushState(0, "", "#look"); feedView(f); scrollTo(0, 0); }
 
 // ---------- one feed ----------
+const caret = `<svg viewBox="0 0 20 12" aria-hidden="true"><path d="M2 2l8 8 8-8" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const nameOn = (n) => { const e = app.querySelector(".head .nm"); if (e) e.textContent = n; };
 let since = 0, current = null, kind = "all", token = 0, shown = PAGE, data = null, playing = null;
 const itemsNow = new Map();
 function open(id) { location.hash = `f=${id}`; }
@@ -247,8 +276,8 @@ const others = () => state.feeds.filter((x) => x !== current).sort((a, b) => b.l
 async function feedView(f, focus = true) {
   current = f; data = null; playing = null; shown = PAGE; since = f.last; const mine = ++token;
   document.title = `${f.name} — Tuned`;
-  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.yt ? `<button class="round" data-native aria-label="Open YouTube as ${esc(f.yt.name)}">YouTube ↗</button>` : !f.temp && (tube.youtube().connected || state.feeds.some((x) => x.yt)) ? `<button class="round" data-tube>Link YouTube</button>` : ""}${f.temp ? "" : `<button class="round" data-publish>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
-  <h2 tabindex="-1">${esc(f.name)}</h2><div class="kinds" role="group" aria-label="Show">${KINDS.filter(([k]) => k !== "seen" || !f.temp).map(([k, n]) => `<button class="round" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join("")}</div></section>
+  app.innerHTML = `<div class="wrap" style="${paint(f)};--vt:f-${f.id}"><section class="head"><div class="headrow"><button class="round" data-home aria-label="All interests">← All</button><span class="tools">${f.yt ? `<button class="round" data-native aria-label="Open YouTube as ${esc(f.yt.name)}">${esc(f.yt.name)} on YouTube ↗</button>` : !f.temp && (tube.youtube().connected || state.feeds.some((x) => x.yt)) ? `<button class="round" data-tube>Link YouTube</button>` : ""}${f.temp ? "" : `<button class="round" data-publish>${f.pub ? "Published" : "Publish"}</button>`}<button class="round" data-algo>${f.temp ? "Keep this feed" : "Algorithm"}</button></span></div>
+  <h2 tabindex="-1">${f.temp ? `<span class="nm">${esc(f.name)}</span>` : `<button class="sw" data-switch aria-haspopup="dialog" title="Switch, or press /"><span class="nm">${esc(f.name)}</span>${caret}</button>`}</h2><div class="kinds" role="group" aria-label="Show">${KINDS.filter(([k]) => k !== "seen" || !f.temp).map(([k, n]) => `<button class="round" data-kind="${k}" aria-pressed="${k === kind}">${n}</button>`).join("")}</div></section>
   <p class="status" role="status">${f.channels.length || !f.src.includes("youtube") ? "" : `Finding people who make videos about ${esc(f.name)}…`}</p>
   <div id="ask"></div><div class="list" id="list" aria-busy="true">${'<div class="skel"></div>'.repeat(6)}</div><div class="list" id="seen" hidden></div><div id="foot"></div></div>
   ${f.temp ? "" : `<nav class="zap" aria-label="Switch interest">${state.feeds.length > 5 ? `<button class="all" data-switch aria-label="Find an interest" title="Press /">Find</button>` : ""}${state.feeds.map((x) => `<button data-open="${x.id}" style="${paint(x)}" aria-current="${x === f}">${esc(x.name)}</button>`).join("")}</nav>`}`;
@@ -260,7 +289,7 @@ async function feedView(f, focus = true) {
   if (asking && f.query.trim().split(/\s+/).length > 3) for (const ms of [2500, 5000, 8000]) setTimeout(async () => {
     const on = () => mine === token && !data && !meaning(f); if (!on()) return;
     const r = await fetch(`/api/discover/intent?q=${encodeURIComponent(f.query)}`).catch(() => null), intent = r?.ok ? (await r.json()).intent : null; if (!intent || !on()) return;
-    understand(f, intent); app.querySelector(".head h2").textContent = f.name; app.querySelector(".status").innerHTML = `Looking for ${said(f)}. Reading what has been made about it…`;
+    understand(f, intent); nameOn(f.name); app.querySelector(".status").innerHTML = `Looking for ${said(f)}. Reading what has been made about it…`;
   }, ms);
   else if (asking) setTimeout(() => { const s = mine === token && !data && app.querySelector(".status"); if (s) s.textContent = `Still looking. You may be the first to ask for ${f.name}, so this can take 20 seconds.`; }, 5000);
   let got;
@@ -271,11 +300,12 @@ async function feedView(f, focus = true) {
   }
   if (mine !== token) return;
   data = got; list().innerHTML = ""; list().removeAttribute("aria-busy");
-  if (f.name !== app.querySelector("h2").textContent) { app.querySelector("h2").textContent = f.name; document.title = `${f.name} — Tuned`; const z = app.querySelector(".zap [aria-current=true]"); if (z) z.textContent = f.name; }
+  if (f.name !== app.querySelector(".head .nm").textContent) { nameOn(f.name); document.title = `${f.name} — Tuned`; const z = app.querySelector(".zap [aria-current=true]"); if (z) z.textContent = f.name; }
   app.querySelector(".status").innerHTML = meaning(f) ? `Looking for ${said(f)}. ${f.temp ? "" : `<button class="inl" data-algo>Not quite?</button>`}` : nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : f.loan && f.asked && f.channels.length ? `We found only ${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"} for this, so some videos may be near it rather than about it. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
   draw();
   // Some of it was still being read. Once that is done, take out what turned out to be about something else.
   if (got.judging) setTimeout(async () => { try { const more = await load(f); if (mine !== token || !data || kind === "seen") return; data = more; draw(scrollY < 200 ? 0 : [...list().children].filter((a) => a.getBoundingClientRect().top < innerHeight).length); } catch { /* the page as it is */ } }, 6000);
+  if (autoplay) { const id = autoplay; autoplay = ""; list().querySelector(`[data-id="${CSS.escape(id)}"] [data-play]`)?.click(); }
   const day = Math.floor(Date.now() / 864e5), front = [...list().children].slice(0, 10).map((a) => a.dataset.id);
   edit(f, () => {
     f.last = Date.now();
@@ -565,7 +595,7 @@ function algoDialog(f) {
       if (!playing) return void feedView(f);
       const t = token; load(f).then((d) => { if (t === token) { data = d; draw(); } }).catch(() => toast("The new source did not answer just now."));
     }
-    app.querySelector("h2").textContent = f.name; document.title = `${f.name} — Tuned`; const z = app.querySelector(".zap [aria-current=true]"); if (z) z.textContent = f.name;
+    nameOn(f.name); document.title = `${f.name} — Tuned`; const z = app.querySelector(".zap [aria-current=true]"); if (z) z.textContent = f.name;
     draw(); (playing || app.querySelector("h2")).scrollIntoView({ block: playing ? "nearest" : "center" });
   };
   let dead = false;
@@ -675,14 +705,29 @@ function tubeDialog() {
   d.addEventListener("submit", (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; give(typedChannel(n), "new"); });
   d.addEventListener("close", () => { if (/^#w=/.test(location.hash)) return; if (!current) { if (!picks.length) wall(); } else if (!current.temp) feedView(current, false); });
 }
-/** Any of a hundred feeds in two presses: the ones used last come first. */
+/** Everything somebody can be in, in two presses: their feeds, used last first, and the YouTube channels they already keep. What comes from Tuned and
+ *  what is YouTube's own is said on every row, because the two are not the same thing. */
 function switchDialog() {
-  const d = dialog("Go to", `<input class="find" type="search" autofocus placeholder="Find one of ${state.feeds.length}" aria-label="Find an interest"><div class="targets">${[...state.feeds].sort((a, b) => b.last - a.last).filter((f) => f !== current).map((f) => `<button data-to="${f.id}" style="${paint(f)}"><span>${esc(f.name)}${f.yt ? `<small>YouTube: ${esc(f.yt.name)}</small>` : ""}</span></button>`).join("")}</div><div class="sec"><button class="line" data-channels>YouTube channels</button></div>`);
-  d.querySelector("[data-channels]").onclick = () => { d.close(); tubeDialog(); };
-  const fi = d.querySelector(".find"), all = [...d.querySelectorAll("[data-to]")], to = (b) => { d.close(); open(b.dataset.to); };
-  fi.oninput = () => all.forEach((b) => { b.hidden = !b.textContent.toLowerCase().includes(fi.value.toLowerCase()); });
-  fi.onkeydown = (e) => { if (e.key === "Enter") { const b = all.find((x) => !x.hidden); if (b) to(b); } };
-  all.forEach((b) => { b.onclick = () => to(b); });
+  const loose = tube.youtube().channels.filter((c) => !state.feeds.some((f) => f.yt?.key === c.key));
+  const d = dialog("Switch to", `${state.feeds.length + loose.length > 6 ? `<input class="find" type="search" autofocus placeholder="Find one of ${state.feeds.length + loose.length}" aria-label="Find an interest">` : ""}
+  <ul class="ids">${[...state.feeds].sort((a, b) => b.last - a.last).map((f) => `<li style="${paint(f)}"><button data-to="${f.id}" aria-current="${f === current}"><i aria-hidden="true"></i><span><b>${esc(f.name)}</b><small>${f === current ? "You are here" : f.yt ? "Tuned feed, with a YouTube channel" : "Tuned feed"}</small></span></button>${f.yt ? `<button class="yt" data-yt="${f.id}" aria-label="Open YouTube as ${esc(f.yt.name)}">${esc(f.yt.name)}<small>on YouTube ↗</small></button>` : ""}</li>`).join("")}
+  ${loose.map((c, i) => `<li><button data-loose="${i}"><i aria-hidden="true">${face1(c)}</i><span><b>${esc(c.name)}</b><small>${esc([c.handle, c.account].filter(Boolean).join(" · "))}${c.handle || c.account ? " · " : ""}YouTube ↗</small></span></button></li>`).join("")}</ul>
+  <div class="sec row wrapped"><button class="line" data-make>New feed</button><button class="line" data-channels>Channels and accounts</button></div>`);
+  d.querySelector("[data-channels]").onclick = () => { d.close(); tubeDialog(); }; d.querySelector("[data-make]").onclick = () => { d.close(); newDialog(); };
+  const fi = d.querySelector(".find"), rows = [...d.querySelectorAll(".ids li")];
+  d.querySelector(".ids").onclick = (e) => { const b = e.target.closest("button"); if (!b) return; d.close(); if (b.dataset.to) return b.dataset.to === current?.id ? null : open(b.dataset.to); tube.openAs(b.dataset.yt ? byId(b.dataset.yt)?.yt : loose[+b.dataset.loose], "/"); };
+  if (!fi) return;
+  fi.oninput = () => rows.forEach((l) => { l.hidden = !l.textContent.toLowerCase().includes(fi.value.toLowerCase()); });
+  fi.onkeydown = (e) => { if (e.key === "Enter") rows.find((l) => !l.hidden && !l.querySelector("[aria-current=true]"))?.querySelector("button").click(); };
+}
+const face1 = (c) => (c.photo ? `<img src="${esc(c.photo)}" alt="" referrerpolicy="no-referrer">` : "");
+/** The YouTube channels somebody keeps, each one press away, on the first screen. Those the extension found, and those named by hand. */
+function channelRow() {
+  const box = document.getElementById("mine"); if (!box) return; const found = tube.youtube().channels, hand = state.feeds.filter((f) => f.yt && !tube.here(f.yt)).map((f) => f.yt).filter((y, i, all) => all.findIndex((x) => x.key === y.key && same(x.name, y.name)) === i), all = [...found, ...hand];
+  box.hidden = !all.length; if (!all.length) return;
+  const feedOf = (c) => state.feeds.filter((f) => f.yt && (c.key ? f.yt.key === c.key : !f.yt.key && same(f.yt.name, c.name)));
+  box.innerHTML = `<h2>Your YouTube channels <button class="inl" data-tube>Manage</button></h2><div class="faces">${all.map((c, i) => { const f = feedOf(c)[0]; return `<button data-face="${i}" style="${f ? paint(f) : ""}" aria-label="Open YouTube as ${esc(c.name)}"><i aria-hidden="true">${face1(c)}</i><span><b>${esc(f?.name || c.name)}</b><small>${c.active ? "On now" : f ? esc(c.name) : esc(c.handle || "YouTube")}</small></span></button>`; }).join("")}</div>`;
+  box.onclick = (e) => { const c = all[e.target.closest("[data-face]")?.dataset.face]; if (c) tube.openAs(c, "/"); };
 }
 /** One video on its own, for something that belongs to no feed. Opening it teaches nothing, and the address
  *  by itself changes nothing: only pressing a feed puts the video there. */
@@ -720,8 +765,9 @@ document.addEventListener("click", (e) => {
   if ("switch" in s) return switchDialog();
   if ("native" in s) return tube.openAs(current.yt, s.native ? `/watch?v=${s.native}` : "/");
   if ("noToday" in s) { try { localStorage.setItem("tuned.today", "no"); } catch {} document.getElementById("today").remove(); return toast("Hidden for good on this device", () => { try { localStorage.removeItem("tuned.today"); } catch {} wall(); }); }
-  if ("today" in s) { const f = byId(s.today); if (!f) return gone(); lead = [f.id, s.id]; return open(f.id); }
+  if ("today" in s) { const f = byId(s.today); if (!f) return gone(); lead = [f.id, s.id]; autoplay = s.id; return open(f.id); }
   if ("demo" in s) { demoAt = +s.demo; demo(); document.querySelector(`[data-demo="${demoAt}"]`)?.focus({ preventScroll: true }); return; }
+  if ("own" in s) { const t = document.getElementById("ask1").n; t.value = ""; fit(t); mark(); return t.focus(); }
   if ("demoOpen" in s) return openDemo(s.id);
   if ("people" in s) return peopleDialog();
   if ("grow" in s) return growDialog(current);
@@ -804,7 +850,7 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 arrived(); route(); takeAlong(); meet();
 /** A channel named by hand, on a phone say, is the one of that name found here, if there is only one. */
 function recognise() { for (const f of state.feeds) if (f.yt && !f.yt.key) { const c = tube.youtube().channels.filter((x) => same(x.name, f.yt.name)); if (c.length === 1) edit(f, () => { f.yt = { key: c[0].key, name: c[0].name, handle: c[0].handle }; }, true); } }
-tube.whenKnown(() => { recognise(); tube.tellInterests(state.feeds); document.querySelector("dialog[data-tube-dialog]")?.redraw(); document.querySelector("[data-as]")?.redraw(); });
+tube.whenKnown(() => { recognise(); tube.tellInterests(state.feeds); document.querySelector("dialog[data-tube-dialog]")?.redraw(); document.querySelector("[data-as]")?.redraw(); channelRow(); });
 if (state.feeds.length) navigator.storage?.persist?.().catch(() => {});
 /** A phone keeps a tab for days, so coming back is noticed whenever the page comes to the front. */
 function countReturn() {

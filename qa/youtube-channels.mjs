@@ -42,12 +42,14 @@ const playing = (p) => p.evaluate(() => { const v = document.querySelector("vide
 const until = async (fn, what) => { for (let i = 0; i < 60; i++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 100)); } assert.fail(what); };
 
 const t = await ctx.newPage();
+/** A channel gets a feed: what it is for is asked, because its name alone may say nothing. */
+const feedFor = async (n, what) => { await t.locator(".chan").nth(n).locator("select").selectOption("new"); await t.locator("[name=about]").fill(what); await t.getByRole("button", { name: "Make the feed" }).click(); await t.locator(".chan").nth(3).waitFor(); };
 await step("before anybody presses anything, the extension does nothing on YouTube", async () => {
   await t.goto("https://www.youtube.com/"); await t.waitForTimeout(400); assert.equal(yt.reads, 0);
 });
 await step("somebody with channels starts from the first screen and sees all four, by account", async () => {
-  await t.goto("https://justtuned.com/feeds"); await shot(t, "1-first");
-  await t.getByRole("button", { name: "Bring them here" }).click(); await shot(t, "2-connect");
+  await t.goto("https://justtuned.com/"); await shot(t, "1-first");
+  await t.getByRole("button", { name: /already keep several/ }).click(); await shot(t, "2-connect");
   assert.equal(await t.locator(".chan").count(), 0, "channel names were shown before anybody asked");
   await t.getByRole("button", { name: "Show my channels" }).click();
   await t.locator(".chan").nth(3).waitFor();
@@ -55,19 +57,27 @@ await step("somebody with channels starts from the first screen and sees all fou
   assert.match(await t.locator("dialog").innerText(), /sa…m@example\.com[^]*sa…k@example\.com/); assert.doesNotMatch(await t.locator("dialog").innerHTML(), /sam@|signin|222/);
 });
 await step("two channels of one name get a feed each", async () => {
-  for (const n of [0, 3]) await t.locator(".chan").nth(n).locator("select").selectOption("new");
+  await feedFor(0, "gardening"); await feedFor(3, "pottery");
   assert.equal(await t.locator(".chan .chip").count(), 2); assert.equal(new Set(await t.locator(".chan .chip").allInnerTexts()).size, 2);
   await t.evaluate(() => { const s = JSON.parse(localStorage.getItem("tuned.feeds.v1")); for (const f of s.feeds) s.gone[f.id] = Date.now(); s.feeds = []; localStorage.setItem("tuned.feeds.v1", JSON.stringify(s)); });
-  await t.reload(); await t.getByRole("button", { name: /Bring them here/ }).click(); await t.locator(".chan").nth(3).waitFor();
+  await t.reload(); await t.getByRole("button", { name: /already keep several/ }).click(); await t.locator(".chan").nth(3).waitFor();
 });
 await step("each channel gets an interest", async () => {
-  for (const n of [1, 2]) await t.locator(".chan").nth(n).locator("select").selectOption("new");
+  await feedFor(1, "qubits at night"); await feedFor(2, "rooms i like");
   assert.equal(await t.locator(".chan .chip").count(), 2); await shot(t, "3-channels");
   const s = await t.evaluate(() => JSON.parse(localStorage.getItem("tuned.feeds.v1"))); assert.equal(s.feeds.length, 2); assert.match(s.feeds[0].yt.key, /^[0-9a-f]{24}$/);
 });
 await step("Open goes to that channel's own YouTube home", async () => {
   const [p] = await Promise.all([ctx.waitForEvent("page"), t.locator(".chan").nth(1).getByRole("button", { name: /Open/ }).click()]);
   await title(p, /as 222/); assert.equal(new URL(p.url()).pathname, "/"); assert.equal(yt.active, "222"); await p.waitForTimeout(400); await shot(p, "4-native"); await p.close();
+});
+await step("from the front page a channel is one press, and from inside any feed two", async () => {
+  await t.goto("https://justtuned.com/"); await t.locator("[data-face]").nth(3).waitFor(); assert.equal(await t.locator("[data-face]").count(), 4); await shot(t, "4b-home");
+  let [p] = await Promise.all([ctx.waitForEvent("page"), t.locator("[data-face]").nth(2).click()]); await title(p, /as 333/); await p.close();
+  await t.locator(".tile[data-open]").first().click(); await t.locator(".sw").click(); await t.locator(".ids li").nth(3).waitFor(); await shot(t, "4c-switch");
+  assert.match(await t.locator(".ids").innerText(), /Tuned feed, with a YouTube channel[^]*@saml-work/);
+  [p] = await Promise.all([ctx.waitForEvent("page"), t.locator(".ids [data-loose]").last().click()]); await title(p, /as 444/); await p.close();
+  await t.locator(".sw").click(); [p] = await Promise.all([ctx.waitForEvent("page"), t.locator(".ids [data-yt]").first().click()]); await title(p, /as (222|333)/); await p.close(); yt.active = "222";
 });
 const y = await ctx.newPage();
 await step("Watch in…: a video for another interest opens there, in two presses, and plays only there", async () => {

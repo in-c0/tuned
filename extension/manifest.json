@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Tuned for YouTube",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Open any video in the YouTube channel it belongs to. Switches between the channels you are already signed in to.",
   "minimum_chrome_version": "116",
   "icons": { "128": "icon-128.png" },
@@ -9,6 +9,6 @@
   "background": { "service_worker": "background.js" },
   "content_scripts": [
     { "matches": ["https://www.youtube.com/*"], "js": ["core.js", "youtube.js"], "run_at": "document_start" },
-    { "matches": ["https://justtuned.com/feeds*", "https://www.justtuned.com/feeds*"], "js": ["tuned.js"], "run_at": "document_start" }
+    { "matches": ["https://justtuned.com/", "https://justtuned.com/?*", "https://justtuned.com/feeds*", "https://www.justtuned.com/", "https://www.justtuned.com/?*", "https://www.justtuned.com/feeds*"], "js": ["tuned.js"], "run_at": "document_start" }
   ]
 }

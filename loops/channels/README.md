@@ -66,6 +66,14 @@ browser test covers the reproduced ones except a failed read during playback.
 Assumed about the real site, and not proven: the field names in the list (taken from youtubei.js), that exactly one channel is marked as on, and that `/signin`
 accepts `robots.txt` as its end (if it ends elsewhere, the check is made there).
 
+## 2027-01-02, after the front page moved
+
+Since #179 the product lives at `/`, and version 0.1.0 of the extension looked only at `/feeds`: **on the front page it was not there at all.** 0.1.1 covers both,
+and the browser test now begins at `/`. Anybody who installed 0.1.0 by hand has to load the new one.
+
+What a person with several channels gets now: every channel on the first screen, one press each; the name of a feed is the switcher, and it lists feeds and channels together, with
+which is which on every row; "I already keep several YouTube channels" beside the first button a stranger sees.
+
 ## Data
 
 One field on a feed, `yt: { key, name, handle } | null`. `key` is a one-way name for the channel, the same on every computer. A channel may serve several
