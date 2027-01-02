@@ -8,6 +8,7 @@ import type { AiRunner } from "./context";
 import type { Found } from "./discover";
 import type { Intent } from "./intent";
 import { withFit } from "./fit";
+import { nearest } from "./light";
 import { inOrder, plainRead } from "./standard";
 import type { Channel } from "./interest-channels";
 import { ALL, PLENTY, SOME, api, clean, closest, fromShelf, listOf, spend, sweepShelf } from "./shelf";
@@ -82,10 +83,10 @@ export async function plainSearch(q: string, env: Env): Promise<Found[] | null> 
   } catch { return null; }
 }
 
-/** Without a model: one search in the sentence's own words, or only the shelf, in the order of its words. */
+/** Without the large model: one search in the sentence's own words, or only the shelf, in the order two small ones give, or of its words. */
 const FIRST = 60;
-async function keepStandard(q: string, read: Intent, raw: Made[], db: D1Database): Promise<Pool | null> {
-  const best = inOrder(read, raw, FIRST), n = new Map<string, number>(); for (const i of best.slice(0, 40)) n.set(i.channel, (n.get(i.channel) ?? 0) + 1);
+async function keepStandard(q: string, read: Intent, raw: Made[], env: Env): Promise<Pool | null> {
+  const db = env.DB, best: (Made & { near?: number })[] = (await nearest(q, read.without, raw, env.AI, FIRST, 6)) ?? inOrder(read, raw, FIRST), n = new Map<string, number>(); for (const i of best.slice(0, 40)) n.set(i.channel, (n.get(i.channel) ?? 0) + 1);
   if (!best.length) return null;
   const channels = [...n].filter(([, k]) => k > 1).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([id]) => ({ id, name: best.find((i) => i.channel === id)!.by }));
   const pool: Pool = { channels, items: best.map(({ channel: _, ...i }) => i), standard: 1 };
@@ -98,7 +99,7 @@ export async function standard(q: string, env: Env, seen: (name: string) => void
     await ensure(env.DB); const read = plainRead(q), shelf = await fromShelf(read.subject, "", env.DB, 75).catch(() => ({ ids: [] as string[], strong: 0 }));
     const found = (await spend(env.DB, 100, SOME)) ? ((await api("search", { part: "id", type: "video", maxResults: "50", safeSearch: "moderate", q: read.searches[0], fields: "items/id/videoId" }, key).catch(() => ({}))).items ?? []).map((i: any) => String(i.id?.videoId ?? "")).filter((v: string) => /^[\w-]{11}$/.test(v)) as string[] : [];
     const ids = [...new Set([...found, ...shelf.ids])]; if (!ids.length || !(await spend(env.DB, Math.ceil(ids.length / 50), ALL))) return null;
-    seen("pool_standard"); return await keepStandard(q, read, await details(ids, key), env.DB);
+    seen("pool_standard"); return await keepStandard(q, read, await details(ids, key), env);
   } catch (e) { console.error("standard", String((e as Error)?.message ?? e)); return null; }
 }
 
@@ -128,7 +129,7 @@ export async function deepen(q: string, intent: Intent, env: Env, address: strin
     // Half of them read is enough to begin with; the rest is ready by the next look.
     const all = await read(raw, 14_000, 50), channels = makers(all);
     // The reading did not happen at all, so the words decide for now.
-    if (!all.some((i) => i.fit !== undefined)) { seen("pool_standard"); return await keepStandard(q, intent, raw, env.DB); }
+    if (!all.some((i) => i.fit !== undefined)) { seen("pool_standard"); return await keepStandard(q, intent, raw, env); }
     const save = (items: Made[]) => env.DB.prepare("INSERT OR REPLACE INTO interest_pool (phrase, pool) VALUES (?, ?)").bind(keyOf(q), JSON.stringify({ channels: makers(items), items: items.filter((i) => i.fit !== 0).sort((a, b) => (b.fit === 2 ? 10 + (b.worth ?? 5) : 0) - (a.fit === 2 ? 10 + (a.worth ?? 5) : 0)).slice(0, KEEP).map(({ channel: _, fit: __, worth: ___, ...i }) => i) })).run();
     await save(all);
     later((async () => {

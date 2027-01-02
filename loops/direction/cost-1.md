@@ -48,4 +48,17 @@ The comparison above was of two of our own methods and does not show that a larg
 | bge-reranker-base | 39 | 167 | 9 to 23 |
 | bge-m3 | 39 | 171 | 13 to 33 |
 
-So a small model orders the top clearly better, for about a fiftieth of what is spent now, and is no better at choosing which fifty to read. Worth using when the allowance is short. It does not see conditions such as "no commentary" by itself. Same five sentences, whole-number versions of the models, no judge has read the lists.
+So a small model orders the top clearly better, for about a fiftieth of what is spent now, and is no better at choosing which fifty to read.
+
+Both together, as built in `src/light.ts`, against what was live:
+
+| | fitting in the first tens (of 50) | good | about something else |
+|---|---|---|---|
+| order alone, by words | 28 | 21 | 6 |
+| order alone, two small models | 42 | 32 | 1 |
+| as the page shows it, by words | 32 | 29 | 5 |
+| as the page shows it, two small models | 40 | 31 | 2 |
+
+The gain is in what is plainly off; the best ones are hardly more. They do not see a condition such as "no commentary", so the page goes on saying that it was found without reading. Used when the large model has no time left: 400 of the 8,000 are kept for it.
+
+Limits: the same five sentences, the weight on the page was chosen on them, the verdicts are the large model's, whole-number versions of the models were run here and not Cloudflare's, and no judge has read the lists.

@@ -46,6 +46,8 @@ export type Found = {
   fit?: 0 | 1 | 2 | 3;
   /** For a sentence only: how much somebody who wrote it would get from this, 0 to 9. */
   worth?: number;
+  /** Its place among the unread, 10 to 0 (src/light.ts). */
+  near?: number;
   /** Who chose it, when it came from a public feed its owner follows. See people.ts. */
   via?: string;
   /** When they chose it. Not the age of the thing itself, which is then unknown. */
@@ -202,7 +204,7 @@ discover.get("/", async (c) => {
     const about = (await intentOf(q, c.env, false))?.subject ?? q;
     const run: Record<Source, () => Promise<Found[]>> = {
       youtube: async () => { const [now, best] = await Promise.all([youtube(channels, c.env.DB), isSentence(q) ? pooled(q, c.env.DB) : null]); // Put together without a model, newest uploads of its makers would come in unread. The words decide about them too.
-        if (best?.standard) return inOrder((await intentOf(q, c.env, false)) ?? plainRead(q), [...best.items, ...now.filter((n) => !best.items.some((b) => b.id === n.id))], 60, 6);
+        if (best?.standard) { const read = (await intentOf(q, c.env, false)) ?? plainRead(q), more = now.filter((n) => !best.items.some((b) => b.id === n.id)); return best.items.some((i) => i.near !== undefined) ? [...best.items, ...inOrder(read, more, 20, 3)] : inOrder(read, [...best.items, ...more], 60, 6); }
         return [...now, ...(best?.items ?? [])]; },
       shorts: () => shorts(channels),
       code: () => (q ? code(about) : Promise.resolve([])),
