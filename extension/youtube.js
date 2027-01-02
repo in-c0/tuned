@@ -6,7 +6,7 @@
   // YouTube's own pages on the way through a switch. What to check on arrival is left for the page after them.
   if (window.top !== window || location.pathname === "/signin") return;
   const { parse, named, shared, place, door, activeOf, videoOf, belongs, shown, picker } = TunedCore;
-  const keep = chrome.storage.local, SWITCH = "tuned.switch", BACK = "tuned.back";
+  const keep = chrome.storage.local, SWITCH = "tuned.switch", BACK = "tuned.back", ASKED = "tuned.asked";
   const note = (k, v) => { try { v ? sessionStorage.setItem(k, JSON.stringify(v)) : sessionStorage.removeItem(k); } catch { /* lasts for this page */ } };
   const noted = (k) => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } };
   const here = () => location.pathname + location.search;
@@ -18,7 +18,10 @@
   // Coming from YouTube itself or from Tuned, going back and reloading are left alone.
   const from = (() => { try { return new URL(document.referrer).hostname; } catch { return ""; } })();
   let outside = !arriving && !!videoOf(location.href) && performance.getEntriesByType("navigation")[0]?.type === "navigate" && !/(^|\.)(youtube\.com|justtuned\.com)$/.test(from);
+  if (!arriving && noted(ASKED) === here()) outside = true; // asked and not answered: loading it again is no answer
   let holding = !!arriving || outside;
+  // The player's own keys must not start or enlarge what is stopped.
+  for (const k of ["keydown", "keypress", "keyup"]) addEventListener(k, (e) => { if (!outside || !over.firstChild || e.target === host || e.ctrlKey || e.metaKey || e.altKey) return; e.stopImmediatePropagation(); e.preventDefault(); over.querySelector("button")?.focus(); }, true);
   const held = new Set(), PREVIEW = "ytd-video-preview,#video-preview,#inline-preview-player";
   const pause = (v) => { if (!v.paused) { v.pause(); held.add(v); } };
   const hold = (e) => { if (!holding || !(e.target instanceof HTMLMediaElement)) return; e.target.pause(); held.add(e.target); if (moved && !e.target.closest(PREVIEW)) ask(); };
@@ -45,11 +48,11 @@
 
   async function go(key, next, name) {
     const to = place(next); if (!to) return;
-    outside = false; stop(); cover(`Switching to ${name}…`);
+    const sent = outside; outside = false; note(ASKED, null); stop(); cover(`Switching to ${name}…`);
     let list; try { list = await read(); } catch { return stuck("YouTube did not say which channels you are signed in to.", to); }
     const c = list.find((x) => x.key === key), now = activeOf(list);
     if (!c) return stuck(`${name} is not among the channels signed in here.`, to);
-    if (now && now.key !== key) note(BACK, { key: now.key, url: place(here()) || "/" });
+    if (now && now.key !== key) note(BACK, { key: now.key, url: !sent && place(here()) || "/" });
     if (now?.key === key) {
       if (to !== here()) return location.assign(to);
       if (mine?.key !== key) return location.reload(); // opened in another channel: everything on it is that one's
@@ -111,8 +114,8 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     }));
     draw();
     const find = channels.length > 8 && h("input", { type: "search", placeholder: `Find one of ${channels.length}`, "aria-label": "Find a channel", oninput: (e) => draw(e.target.value) });
-    const box = h("div", { className: "panel", role: "dialog", "aria-modal": "true", "aria-label": title.textContent }, title, v && !elsewhere && !outside ? h("p", { className: "about" }, `It is already open here, so ${label(mine)} may have counted it. To undo that, take it out of its history before you switch.`) : outside ? h("p", { className: "about" }, "The link came from outside YouTube. The video is stopped until you choose.") : null, find, list,
-      h("div", { className: "foot" }, outside ? act("None of them: watch privately", () => location.replace(`https://justtuned.com/feeds#w=${v}`), "big") : null, outside ? act("Don’t ask about links", () => { asks = false; keep.set({ asks: false }); go(mine.key, here(), label(mine)); }) : null, elsewhere ? act("Watch privately, or save for later", () => { close(); window.open(`https://justtuned.com/feeds#w=${v}`, "_blank", "noopener"); }) : null, v && !elsewhere && !outside ? act(`Open the history of ${label(mine)}`, () => { close(); window.open("/feed/history", "_blank", "noopener"); }) : null, asks || outside ? null : act("Ask first when a link comes from elsewhere", () => { asks = true; keep.set({ asks: true }); close(); }), PLACES[location.pathname] && !v ? act(`Start a feed from ${PLACES[location.pathname]}`, () => { close(); bring(); }) : null, outside ? null : act("Close", close)));
+    const box = h("div", { className: "panel", role: "dialog", "aria-modal": "true", "aria-label": title.textContent }, title, mine && v && !elsewhere && !outside ? h("p", { className: "about" }, `It is already open here, so ${label(mine)} may have counted it. To undo that, take it out of its history before you switch.`) : outside ? h("p", { className: "about" }, "The link came from outside YouTube. The video is stopped until you choose.") : null, find, list,
+      h("div", { className: "foot" }, outside ? act("None of them: watch privately", () => { note(ASKED, null); location.replace(`https://justtuned.com/feeds#w=${v}`); }, "big") : null, outside ? act("Don’t ask about links", () => { asks = false; keep.set({ asks: false }); const on = activeOf(channels) || mine; go(on.key, here(), label(on)); }) : null, elsewhere ? act("Watch privately, or save for later", () => { close(); window.open(`https://justtuned.com/feeds#w=${v}`, "_blank", "noopener"); }) : null, mine && v && !elsewhere && !outside ? act(`Open the history of ${label(mine)}`, async () => { close(); let on; try { on = activeOf(await read()); } catch { return stuck("YouTube did not say which channel is on, so this could be another one's history.", here()); } on?.key === mine.key ? window.open("/feed/history", "_blank", "noopener") : go(mine.key, "/feed/history", label(mine)); }) : null, asks || outside ? null : act("Ask first when a link comes from elsewhere", () => { asks = true; keep.set({ asks: true }); close(); }), PLACES[location.pathname] && !v ? act(`Start a feed from ${PLACES[location.pathname]}`, () => { close(); bring(); }) : null, outside ? null : act("Close", close)));
     box.addEventListener("keydown", (e) => {
       e.stopPropagation();
       const all = [...box.querySelectorAll("button,input")], i = all.indexOf(root.activeElement), step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -120,7 +123,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
       if (step) { e.preventDefault(); all[(i + step + all.length) % all.length].focus(); }
       if (e.key === "Tab") { const end = e.shiftKey ? 0 : all.length - 1; if (i === end) { e.preventDefault(); all[e.shiftKey ? all.length - 1 : 0].focus(); } }
     });
-    over.replaceChildren(h("div", { className: "back", onclick: (e) => { if (e.target === e.currentTarget) close(); } }, box));
+    over.replaceChildren(h("div", { className: "back", onmousedown: (e) => { if (outside && e.target === e.currentTarget) e.preventDefault(); }, onclick: (e) => { if (e.target === e.currentTarget) close(); } }, box));
     (find || list.querySelector("button"))?.focus();
   }
 
@@ -137,7 +140,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   }
   /** A link from elsewhere: nothing goes on playing until it is said which channel it is for, or none. */
   let asks = true;
-  function where() { panel(here()); }
+  function where() { note(ASKED, here()); panel(here()); }
   /** Something was about to start here after YouTube moved to another channel in another tab. */
   function ask() {
     if (over.firstChild) return;
@@ -213,8 +216,9 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== "local") return;
     if (c.interests) interests = c.interests.newValue || [];
-    if (c.connected && !c.connected.newValue) { channels = []; mine = moved = null; lost = false; note(BACK, null); if (outside) { outside = false; cover(null); } told.replaceChildren(); grab.hidden = true; release(false); return paint(); }
+    if (c.connected && !c.connected.newValue) { channels = []; mine = moved = null; lost = false; note(BACK, null); if (outside) { outside = false; note(ASKED, null); cover(null); } told.replaceChildren(); grab.hidden = true; release(false); return paint(); }
     if (c.asks) asks = c.asks.newValue !== false;
+    if (c.active?.newValue && mine && outside) { channels = channels.map((x) => ({ ...x, active: x.key === c.active.newValue })); if (over.querySelector(".panel")) where(); }
     if (c.active?.newValue && mine && !outside) { const now = c.active.newValue; moved = now === mine.key ? null : channels.find((x) => x.key === now) || null; holding = !!moved; if (!moved) cover(null); }
     if (c.interests || c.active) paint();
   });
@@ -222,7 +226,8 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   // ---------- arriving ----------
   async function start() {
     const s = await keep.get(["interests", "connected", "channels", "asks"]); interests = s.interests || []; asks = s.asks !== false;
-    if (outside && (!s.connected || !asks || (s.channels || []).length < 2)) { outside = false; release(); }
+    if (outside && (!s.connected || !asks || (s.channels || []).length < 2)) { outside = false; note(ASKED, null); release(); }
+    if (outside) cover("One moment…", ["Finding out which channel is on."]);
     if (!s.connected) return release(), host.remove();
     const n = location.pathname === "/robots.txt" && location.hash.match(/^#tuned=([\w-]+)$/)?.[1];
     if (location.pathname === "/robots.txt" && !n && !arriving) return host.remove();
@@ -236,8 +241,8 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
       }
     }
     if (arriving) cover(`Switching to ${arriving.name}…`);
-    try { mine = activeOf(await read()); lost = !mine; } catch { lost = true; }
-    if (!arriving) { if (outside && mine && channels.length > 1) { stop(); paint(); return where(); } outside = false; release(); return paint(); }
+    try { mine = activeOf(await read()); lost = !mine; } catch { lost = true; if (!(await keep.get("connected")).connected) { outside = lost = false; note(ASKED, null); cover(null); release(); return host.remove(); } }
+    if (!arriving) { if (outside && mine && channels.length > 1) { stop(); paint(); return where(); } if (outside) { outside = false; note(ASKED, null); cover(null); } release(); return paint(); }
     if (lost) return stuck("YouTube did not say which channel is on.", arriving.next);
     if (mine.key !== arriving.key) return stuck(`YouTube is still on ${label(mine)}.`, arriving.next);
     if (here() !== arriving.next) return location.replace(arriving.next);

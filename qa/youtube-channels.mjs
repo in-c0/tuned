@@ -130,14 +130,18 @@ await step("choosing the channel YouTube is already on reloads a page that was o
 });
 await step("a link from elsewhere is stopped until it is said where it belongs", async () => {
   yt.active = "222"; const k = await ctx.newPage(); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await k.waitForTimeout(900); assert.equal(await playing(k), false, "it played before anybody chose"); await shot(k, "15-from-elsewhere");
+  await k.reload(); await k.waitForTimeout(900); assert.equal(await playing(k), false, "loading it again was taken for an answer"); await k.mouse.click(1100, 300); await k.keyboard.press("k"); await k.keyboard.press("f"); assert.equal(await k.evaluate(() => !!document.fullscreenElement), false);
   await k.keyboard.press("Enter"); await until(() => playing(k), "the channel that is on did not play it"); await title(k, /as 222/);
   await k.reload(); await k.waitForTimeout(700); await until(() => playing(k), "a reload asked again");
   const last = async (n) => { await k.keyboard.press("ArrowUp"); for (let i = 1; i < n; i++) await k.keyboard.press("ArrowUp"); await k.keyboard.press("Enter"); };
   await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V2}`); await k.waitForTimeout(900); await last(2); await k.waitForURL(`https://justtuned.com/feeds#w=${V2}`); await k.getByText("A quiet room").waitFor(); assert.equal(yt.active, "222");
   await k.goto(`https://www.youtube.com/watch?v=${V2}`, { referer: "https://mail.example/" }); await k.waitForTimeout(900); await k.keyboard.press("Escape"); await k.waitForTimeout(300); assert.equal(await playing(k), false, "Escape let it play");
   await k.keyboard.press("ArrowDown"); await k.keyboard.press("Enter"); await until(async () => yt.active === "333", "it did not change channel"); await k.waitForURL(`**/watch?v=${V2}`); await title(k, /as 333/); await until(() => playing(k), "it did not play in the chosen channel");
+  { const b = await k.evaluate(() => JSON.parse(sessionStorage.getItem("tuned.back"))); assert.equal(b.url, "/", "going back would play the link in the channel it was kept out of"); }
   await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await k.waitForTimeout(900); await last(1); await until(() => playing(k), "declining did not play it");
-  await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await until(() => playing(k), "it asked after being told not to"); await k.keyboard.press("Alt+w"); await k.waitForTimeout(200); await shot(k, "17-mistake"); await k.close(); yt.active = "222";
+  await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await until(() => playing(k), "it asked after being told not to"); await k.keyboard.press("Alt+w"); await k.waitForTimeout(200); await shot(k, "17-mistake");
+  { const o = await ctx.newPage(); yt.active = "222"; await o.goto("https://www.youtube.com/"); await o.waitForTimeout(400); await o.close(); yt.active = "444"; } // moved twice, the second time unseen
+  await k.bringToFront(); await k.keyboard.press("Escape"); await k.keyboard.press("Alt+w"); await k.waitForTimeout(200); await last(3); await k.waitForURL("**/feed/history"); await title(k, /as 333/); await k.close(); yt.active = "222";
 });
 await step("watching privately changes no feed; saving changes only the one chosen", async () => {
   const before = await t.evaluate(() => localStorage.getItem("tuned.feeds.v1")), w = await ctx.newPage();

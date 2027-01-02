@@ -32,10 +32,16 @@ export function openAs(yt, next) {
   if (here(yt)) return say({ do: "go", key: yt.key, name: yt.name, next });
   window.open(`https://www.youtube.com/channel_switcher?next=${encodeURIComponent(next)}`, "_blank", "noopener");
 }
-/** The one video a link leads to, in any of the shapes YouTube hands out, or null. Words around the link are somebody's sentence, not a link. */
+const address = (t) => { try { return new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`); } catch { return null; } }, host = (u) => u.hostname.toLowerCase().replace(/^(www|m|music)\./, ""), OURS = ["youtu.be", "youtube.com", "youtube-nocookie.com"];
+const parts = (said) => String(said || "").trim().split(/\s+/).map((t) => t.replace(/^[<("'“]+|[>)"'”.,!?;:…]+$/g, "")).filter(Boolean);
+/** The one video a link leads to, in any of the shapes YouTube hands out, also with words around it as when somebody shares one, or null. */
 export function linked(said) {
-  const t = String(said || "").trim(); if (!t || /\s/.test(t)) return null;
-  let u; try { u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`); } catch { return null; }
-  const at = u.hostname.toLowerCase().replace(/^(www|m|music)\./, ""), v = at === "youtu.be" ? u.pathname.split("/")[1] : at === "youtube.com" || at === "youtube-nocookie.com" ? (u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/(?:shorts|live|embed|v)\/([^/]+)/)?.[1]) : "";
-  return /^[\w-]{11}$/.test(v || "") ? v : null;
+  for (const t of parts(said)) {
+    const u = /\.(be|com)\//i.test(t) && address(t); if (!u || !OURS.includes(host(u))) continue;
+    const v = host(u) === "youtu.be" ? u.pathname.split("/")[1] : u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/(?:shorts|live|embed|v)\/([^/]+)/)?.[1];
+    if (/^[\w-]{11}$/.test(v || "")) return v;
+  }
+  return null;
 }
+/** An address of some other kind, and nothing else. Never what somebody wants to see more of in those words. */
+export const isAddress = (said) => { const l = parts(said); return l.length === 1 && (/^https?:\/\//i.test(l[0]) || /^[\w.-]+\.(be|com)\//i.test(l[0]) && OURS.includes(host(address(l[0]) || new URL("https://x.invalid")))); };
