@@ -252,7 +252,8 @@ def gone(page, cid, seconds=4):
 def algo_open(page):
     page.locator("[data-algo]:visible").first.click()
     d = page.locator("dialog[open]")
-    d.locator(".adv summary").click()
+    if not d.locator(".adv[open]").count():
+        d.locator(".adv summary").click()
     d.locator("[data-dial]").first.wait_for()
     return d
 

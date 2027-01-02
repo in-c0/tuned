@@ -32,3 +32,10 @@ export function openAs(yt, next) {
   if (here(yt)) return say({ do: "go", key: yt.key, name: yt.name, next });
   window.open(`https://www.youtube.com/channel_switcher?next=${encodeURIComponent(next)}`, "_blank", "noopener");
 }
+/** The one video a link leads to, in any of the shapes YouTube hands out, or null. Words around the link are somebody's sentence, not a link. */
+export function linked(said) {
+  const t = String(said || "").trim(); if (!t || /\s/.test(t)) return null;
+  let u; try { u = new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`); } catch { return null; }
+  const at = u.hostname.toLowerCase().replace(/^(www|m|music)\./, ""), v = at === "youtu.be" ? u.pathname.split("/")[1] : at === "youtube.com" || at === "youtube-nocookie.com" ? (u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/(?:shorts|live|embed|v)\/([^/]+)/)?.[1]) : "";
+  return /^[\w-]{11}$/.test(v || "") ? v : null;
+}

@@ -37,3 +37,15 @@ So a model is needed for what makes a wish particular, and not for plain subject
 when the day's allowance is gone; before, a new sentence ended with "name one channel you like".
 
 Limits: five sentences, the rule was made on them, one judge of the same model family, and the videos themselves had been found with searches a model wrote, so a real day without one is probably weaker.
+
+## Small models (2027-01-03)
+
+The comparison above was of two of our own methods and does not show that a large model is needed. Two small open models that Cloudflare also offers, run here on the same five sentences, with the sentence as it was written:
+
+| order by | fitting in the first tens (of 50) | fitting in the first fifties (of 250) | estimated neurons for a sentence |
+|---|---|---|---|
+| words of a model's reading | 30 | 169 | 0 |
+| bge-reranker-base | 39 | 167 | 9 to 23 |
+| bge-m3 | 39 | 171 | 13 to 33 |
+
+So a small model orders the top clearly better, for about a fiftieth of what is spent now, and is no better at choosing which fifty to read. Worth using when the allowance is short. It does not see conditions such as "no commentary" by itself. Same five sentences, whole-number versions of the models, no judge has read the lists.

@@ -39,6 +39,10 @@ address nor its exact words were found. What made that workaround good, in ChatG
 | 25 | Nothing somebody trained on YouTube came across | blind direction review, 2027-01-02 | we began every feed from a sentence | a feed can start from what they have, read only when pressed | built, under review |
 | 26 | The mistake happens on YouTube, just before play, and we were elsewhere | the same | the page was taken for the product | the extension says it there, rarely wrongly | built, released by its reviewer; not tried on real YouTube |
 | 27 | Separate feeds from a sentence now exist on YouTube itself | `loops/channels/DEMAND.md` | | the first screen says what is different: none learns from another | built; whether anybody cares is unknown |
+| 28 | A link somebody sent plays in whichever channel is on; pasted on Tuned it became a feed | all three evaluators, `loops/channels/REPLACEMENT.md` | links were not thought of | it is stopped, and plays where it belongs or nowhere | built; stand-in only |
+| 29 | A mistake is moved and not undone | the same | the record stays in the first channel's history | the way to remove it is there before switching | part built: opens the history, the person removes it |
+| 30 | Installing needs developer mode | the same | not in the store | one press | waits for the real-account session, then the store |
+| 31 | The closed drawer did not say that newer, harder or more surprising is in it | fresh judge of the simplification (7 to 6, 7.5 to 6 for the new one) | | its first line names them | built |
 
 Updates 2027-01-02, evening: 11 the same kind of sentence that failed with no allowance now gives 10 of 10 (three sentences, read by the builder); 15 about 8.4 s instead of 17 to 20;
 fair comparison with a skilled search won 6.5 to 4.8 (bench-2.md).
