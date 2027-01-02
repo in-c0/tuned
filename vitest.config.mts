@@ -20,7 +20,7 @@ export default defineConfig({
       miniflare: {
         // Production reads METRICS_KEY as a secret; tests supply their own so the
         // auth behaviour of /api/metrics can be exercised in all three states.
-        bindings: { METRICS_KEY: "test-metrics-key" },
+        bindings: { METRICS_KEY: "test-metrics-key", AI_FROM: "" },
       },
     }),
   ],
