@@ -142,17 +142,18 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   // ---------- what somebody stays with, for the feeds they said may learn from it ----------
   // Nothing is noted unless a feed on Tuned was told, by name, to learn from the channel that is on. It stays on this computer until the Tuned page takes it.
   const learns = () => !!mine && !moved && !holding && feedsOf(mine.key).some((i) => i.learn);
-  let at = { id: "", last: 0, when: 0, secs: new Set(), done: false }, loaded = 0;
-  // YouTube changes the address before the picture. Until the next video has loaded, the old one is still playing and counts for nothing.
-  for (const e of ["loadstart", "emptied", "loadedmetadata"]) document.addEventListener(e, (x) => { if (x.target instanceof HTMLVideoElement && !x.target.closest(PREVIEW)) loaded = Date.now(); }, true);
+  let at = { id: "", last: 0, when: 0, secs: new Set(), done: false }, film = "";
+  // YouTube changes the address before the picture. While the film is still the one that ran under the last address, it counts for nothing.
+  const filmOf = (v) => `${v.currentSrc}|${v.duration}`;
   document.addEventListener("timeupdate", (e) => {
     const v = e.target; if (!e.isTrusted || !(v instanceof HTMLVideoElement) || v.closest(PREVIEW) || v.closest(".ad-showing") || !learns()) return;
     const id = videoOf(location.href); if (!id || !Number.isFinite(v.duration) || v.duration <= 0) return;
-    if (at.id !== id) at = { id, since: at.id ? Date.now() - 1500 : 0, last: v.currentTime, when: Date.now(), secs: new Set(), done: false };
-    if (loaded < at.since) { at.last = v.currentTime; return; }
+    if (at.id !== id) at = { id, old: at.id ? film : "", last: v.currentTime, when: Date.now(), secs: new Set(), done: false };
+    if (at.old && at.old === filmOf(v)) { at.last = v.currentTime; at.when = Date.now(); return; }
+    if (at.old) { at.old = ""; at.last = v.currentTime; at.when = Date.now(); } film = filmOf(v);
     // No faster than a clock: dragging along the bar is not watching.
     const d = v.currentTime - at.last, real = (Date.now() - at.when) / 1000; at.when = Date.now(); if (!v.seeking && d > 0 && d < 3 && d < real * v.playbackRate * 1.2 + 0.3) for (let t = Math.floor(at.last); t < v.currentTime; t++) at.secs.add(t); at.last = v.currentTime;
-    if (at.done || at.secs.size < Math.min(Math.max(v.duration / 2, 5), 600)) return; at.done = true; stayed(id, v.duration);
+    if (at.done || at.secs.size < Math.min(Math.max(v.duration / 2, Math.min(5, v.duration * 0.8)), 600)) return; at.done = true; stayed(id, v.duration);
   }, true);
   async function stayed(id, seconds) {
     const key = mine.key;

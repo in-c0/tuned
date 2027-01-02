@@ -13,7 +13,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 
 const LOCAL = process.env.TUNED_URL || "http://localhost:8787", SHOTS = process.argv[2];
 const EXT = fileURLToPath(new URL("../extension", import.meta.url));
-const V1 = "aaaaaaaaaaa", V2 = "bbbbbbbbbbb", V3 = "ccccccccccc", V4 = "ddddddddddd", V5 = "eeeeeeeeeee";
+const V1 = "aaaaaaaaaaa", V2 = "bbbbbbbbbbb", V3 = "ccccccccccc", V4 = "ddddddddddd", V5 = "eeeeeeeeeee", V6 = "fffffffffff", V7 = "ggggggggggg";
 // Six seconds of a real file, for what depends on a real length.
 const FILM = (() => { const f = join(mkdtempSync(join(tmpdir(), "film-")), "f.webm"); execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=9", "-c:v", "libvpx", "-b:v", "60k", "-g", "10", f]); return `data:video/webm;base64,${readFileSync(f).toString("base64")}`; })();
 const yt = { active: "111", deaf: false, lands: "", reads: 0, switches: 0 };
@@ -32,7 +32,7 @@ await ctx.route(/^https:\/\/www\.youtube\.com\//, (r) => {
   if (u.pathname === "/oembed") return r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ title: "A quiet room with one good lamp", author_name: "Someone" }) });
   if (u.pathname === "/signin") { yt.switches++; if (!yt.deaf) yt.active = u.searchParams.get("pageid"); return html(`<meta http-equiv="refresh" content="0;url=${(yt.lands || u.searchParams.get("next")).replace(/"/g, "")}">`); }
   if (u.pathname === "/hints") return html(`<!doctype html><title>YouTube stand-in</title><h1>Stand-in, signed in as ${yt.active}</h1><div style="display:flex;gap:16px;padding:16px">${[[V4, "Interior design for three small rooms"], [V3, "Qubits at night, a lecture on interior design"]].map(([v, t]) => `<a id="h-${v}" href="/watch?v=${v}" aria-label="${t}" style="display:block;width:320px;height:180px;background:#cdd"></a>`).join("")}</div>`);
-  if ([V3, V4, V5].includes(u.searchParams.get("v"))) return html(`<!doctype html><title>YouTube stand-in</title><h1>Stand-in, signed in as ${yt.active}</h1><video muted autoplay width="320" src="${FILM}"></video>`);
+  if ([V3, V4, V5, V6, V7].includes(u.searchParams.get("v"))) return html(`<!doctype html><title>YouTube stand-in</title><h1>Stand-in, signed in as ${yt.active}</h1><video muted autoplay width="320" src="${FILM}"></video>`);
   return html(page(u.pathname));
 });
 await ctx.route(/^https:\/\/justtuned\.com\//, async (r) => { const u = new URL(r.request().url()); const a = await fetch(LOCAL + u.pathname + u.search, { method: r.request().method(), body: r.request().postData() || undefined, headers: { "content-type": r.request().headers()["content-type"] || "text/plain" } }); await r.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }); });
@@ -164,8 +164,19 @@ await step("dragging along the bar is not watching, and two Tuned tabs learn a t
   await y.goto(`https://www.youtube.com/watch?v=${V5}`); await until(async () => await total() > before, "it was not learned"); await y.waitForTimeout(600); assert.equal(await total(), before + 1, "two tabs learned it twice"); await t2.close(); assert.deepEqual((await held()).stayed, []);
   await t.evaluate((v) => { const s = JSON.parse(localStorage.getItem("tuned.feeds.v1")); window.__n = s.feeds.flatMap((f) => f.lessons).filter((l) => l.k.includes(v)).length; }, V5);
 });
+await step("off in one Tuned tab is off, whatever another tab said before; and a copy of a feed has no yes of its own", async () => {
+  const t2 = await ctx.newPage(), press = async (p, want) => { await p.bringToFront(); await p.locator(".tools [data-algo]").click(); if ((await p.locator("[data-ytl]").getAttribute("aria-checked")) !== String(want)) await p.locator("[data-ytl]").click(); await p.keyboard.press("Escape"); await p.waitForTimeout(300); };
+  await press(t, false); await t2.goto(t.url()); await t2.waitForTimeout(500); await press(t2, true); assert.equal(await told("Qubits at night"), true); await press(t, false); assert.equal(await told("Qubits at night"), false, "it was switched off and the extension was not told");
+  await press(t, true); await t2.close(); await t.bringToFront(); const here = t.url(); await t.locator(".tools [data-algo]").click(); await t.locator("[data-a=dup]").click(); await t.waitForTimeout(400); assert.equal(await told("Qubits at night 2"), false, "a copy learned without being told"); await t.locator(".tools [data-algo]").click(); await t.locator("[data-a=del]").click(); await t.locator("[data-a=del]").click(); await t.waitForTimeout(600); await t.goto(here); await t.waitForTimeout(300);
+});
+await step("the next video without a page load: the old film counts for nothing, and a slow start counts", async () => {
+  const before = await total(); await y.goto("https://www.youtube.com/watch?v=" + V6); await y.waitForTimeout(1500);
+  await y.evaluate((v) => history.pushState(0, "", `/watch?v=${v}`), V7); await y.waitForTimeout(6000); assert.equal(await total(), before, "the old film was counted for the new address");
+  await y.evaluate(async () => { const v = document.querySelector("video"); const b = await (await fetch(v.src)).blob(); v.autoplay = false; v.pause(); v.src = URL.createObjectURL(b); v.load(); await new Promise((r) => setTimeout(r, 3000)); await v.play(); }); await until(async () => await total() === before + 1, "a video that started late never counted");
+  assert.ok((await learned()).some(([, l]) => l.includes(`yt:${V7}`)) && !(await learned()).some(([, l]) => l.includes(`yt:${V6}`)));
+});
 await step("with Tuned closed it waits on this computer, and turned off it stops", async () => {
-  const at = t.url(); await t.goto("about:blank"); await y.goto(`https://www.youtube.com/watch?v=${V4}`); await y.waitForTimeout(7000); await t.goto(at); await until(async () => await count("qubits at night") === 3, "what was watched meanwhile did not arrive");
+  const at = t.url(); await t.goto("about:blank"); await y.goto(`https://www.youtube.com/watch?v=${V4}`); await y.waitForTimeout(7000); await t.goto(at); await until(async () => await count("qubits at night") === 4, "what was watched meanwhile did not arrive");
   await t.locator(".tools [data-algo]").click(); await t.locator("[data-ytl]").click(); await t.keyboard.press("Escape"); await t.waitForTimeout(300); await t.locator(".tools [data-algo]").click(); await t.locator("[data-a=unwatch]").click(); await t.waitForTimeout(500); assert.equal(await total(), 0, "Forget left something");
   await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(7000); await t.reload(); await t.waitForTimeout(600); assert.equal(await total(), 0, "it went on learning after it was turned off");
 });

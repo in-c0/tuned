@@ -737,7 +737,7 @@ function algoDialog(f) {
     if (b.dataset.forget) { forget.push([b.dataset.forget, b.dataset.key]); b.remove(); }
     const a = b.dataset.a;
     if (a === "share") copy(`${location.origin}/feeds#a=${encode(portable({ ...f, ...now }))}`, b);
-    if (a === "dup") { apply(); dead = true; const c = structuredClone(f); c.id = uid(); c.name = `${f.name} 2`; c.color = nextColor(); c.made = Date.now(); c.lessons = f.lessons.map((l) => ({ ...l })); c.pub = null; store.add(c); d.close(); open(c.id); }
+    if (a === "dup") { apply(); dead = true; const c = structuredClone(f); c.id = uid(); c.name = `${f.name} 2`; c.color = nextColor(); c.made = Date.now(); c.lessons = f.lessons.map((l) => ({ ...l })); c.pub = null; c.ytl = ""; c.auto = !c.open && watchRule() === "all" ? 1 : 0; store.add(c); d.close(); open(c.id); }
     if (a === "norule") { watchRule("no"); b.parentElement.textContent = "New feeds start with this off."; }
     if (a === "unwatch" || a === "reset") { const ls = f.lessons.filter((l) => !l.x && (a === "reset" || l.a)), all = f.paths; let lost = []; dead = true; d.close();
       const keys = new Set(ls.map((l) => l.k)); if (!edit(f, () => { f.lessons = f.lessons.map((l) => (keys.has(l.k) ? takenBack(l) : l)); relearn(f); quietly(f, ls); prune(f); lost = all.filter((p) => !f.paths.some((x) => x.q === p.q)); })) return gone();
