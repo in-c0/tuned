@@ -82,7 +82,7 @@ words and makers are compared on the computer, and when it is not clear it says 
 only, by a switch of its own that is off: videos watched half of, or ten minutes, are noted on the computer and handed over when Tuned is next opened.
 
 Rivals the review found: YT Profiles (about 33 users) maps profiles to channels; YouTube's own custom feeds (3 free, 8 with Premium, US and English only) are made from a sentence.
-Not built, and nobody was found offering it: a daily "these went to the wrong channel" that puts them right.
+Not built; the reviewer found nobody offering it: a daily "these went to the wrong channel" that puts them right.
 
 ## Data
 
