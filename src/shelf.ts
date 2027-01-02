@@ -8,7 +8,7 @@
 import { CATALOG_IDS } from "./catalog";
 
 /** Units of today's allowance that may be used up to: with several searches, with one, by the night's stocking, and by anything. */
-export const PLENTY = 5400, SOME = 7600, STOCK = 2600, ALL = 9400;
+export const PLENTY = 5400, SOME = 7600, STOCK = 2600, LEFT = 8600, ALL = 9400;
 const PAGES = 6;
 export type Line = [id: string, title: string, channel?: string];
 
@@ -75,13 +75,15 @@ export async function fromShelf(subject: string, wanted: string, db: D1Database,
 }
 
 /** Each half hour, a few more of the channels chosen by hand, while the day's allowance is young enough. All of them within days, then each again before it is a month old. */
-export async function stock(db: D1Database, key: string, most = 24): Promise<number> {
+export async function stock(db: D1Database, key: string, most = 40, now = new Date()): Promise<number> {
   await ensure(db);
+  // What nobody has used by six in the evening in California is gone at midnight, so the evening may use it.
+  const upTo = (now.getUTCHours() + 16) % 24 >= 18 ? LEFT : STOCK;
   const { results } = await db.prepare("SELECT id FROM shelf WHERE made_on > date('now', '-20 days')").all<{ id: string }>(), have = new Set(results.map((r) => r.id));
   let put = 0;
   for (const id of CATALOG_IDS) {
     if (put >= most) break; if (have.has(id)) continue;
-    try { const got = await listOf(id, db, key, STOCK, 4); if (got.length) put++; else if (!(await spend(db, 1, STOCK))) break; else await db.prepare("INSERT OR REPLACE INTO shelf (id, items) VALUES (?, '[]')").bind(id).run(); } catch (e) { if (String(e).includes("403")) break; await db.prepare("INSERT OR REPLACE INTO shelf (id, items) VALUES (?, '[]')").bind(id).run(); }
+    try { const got = await listOf(id, db, key, upTo, 4); if (got.length) put++; else if (!(await spend(db, 1, upTo))) break; else await db.prepare("INSERT OR REPLACE INTO shelf (id, items) VALUES (?, '[]')").bind(id).run(); } catch (e) { if (String(e).includes("403")) break; await db.prepare("INSERT OR REPLACE INTO shelf (id, items) VALUES (?, '[]')").bind(id).run(); }
   }
   return put;
 }

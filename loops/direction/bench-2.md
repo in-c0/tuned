@@ -23,3 +23,7 @@ no comparison with somebody's own YouTube home page, and no human has judged any
 
 Same day, sentences that had failed the evening before with no allowance left (read by the builder, not judged): neural quantum states 10 of 10 seminars on the subject, renormalisation and
 deep learning 10 with both fields in them, fermentation in humid weather 10 with five about heat or humidity. About 8.4 s each instead of 17 to 20.
+
+Cost, measured on production the same evening: one new sentence took 319 units (three searches, details, back catalogues) and put six makers on the shelf, which held 95.
+The 3 units of a sentence the shelf can answer have not been seen yet: the overnight reading found YouTube's allowance already spent. It now also uses what is left after 18:00 in California.
+Until the shelf is filled a day carries about 17 sentences with three searches, 22 with one and some 40 from makers' lists.
