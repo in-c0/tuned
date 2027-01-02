@@ -33,7 +33,7 @@ Description:
 >
 > What it does not do
 > • YouTube has one active channel per browser profile, so switching in one tab changes the others. Tuned tells you when that happened
-> • It does not read or change your recommendations or your watch history
+> • It does not read or change your recommendations or your YouTube history. If you tell a Tuned feed that it may learn from a channel, it notes the videos you watch half of there, on your computer. That is off until you turn it on
 > • It works with channels you are already signed in to. It never asks for a password
 >
 > Set up: open justtuned.com/feeds, choose "Bring them here", then "Show my channels". Until you press that, the extension does nothing.
@@ -50,7 +50,7 @@ Description:
 - Site access, justtuned.com/feeds: The page where the person connects and says what each channel is for.
 - Remote code: No.
 - Data: tick "Personally identifiable information" (channel names, account address). The store asks for
-  [disclosure even when data stays on the computer](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq). Read the other boxes' wording in the dashboard before leaving them empty.
+  [disclosure even when data stays on the computer](https://developer.chrome.com/docs/webstore/program-policies/user-data-faq). Since 0.2.0 tick "Web history" too: with a feed told to learn, the videos watched are noted on the computer. Read the other boxes' wording in the dashboard before leaving them empty.
 - Certifications: not sold, not used for unrelated purposes, not used for credit. All three are true of this code.
 - Privacy policy: https://justtuned.com/privacy
 

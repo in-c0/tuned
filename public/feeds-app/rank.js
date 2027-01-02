@@ -62,9 +62,11 @@ export function knew(feed, item, at = Date.now()) {
   if (!isBasic(item)) return false;
   feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: 0, n: 1, w: [], b: "" }]; Object.assign(feed.profile, taught(feed.lessons)); return true;
 }
+/** What came from watching leaves nothing behind but that it was taken back: no words, no maker, no title. */
+export const takenBack = (l) => (l.a ? { k: l.k, at: l.at, d: l.d, w: [], b: "", a: 1, x: 1 } : { ...l, x: 1 });
 /** Take back what one item taught: the lesson itself, not an opposite one on top. */
 export function unlearn(feed, item, delta, watched = false) {
-  feed.lessons = feed.lessons.map((l) => (l.k.startsWith(`${item.id}|`) && !l.f && !!l.a === watched && Math.sign(l.d) === Math.sign(delta) ? { ...l, x: 1 } : l));
+  feed.lessons = feed.lessons.map((l) => (l.k.startsWith(`${item.id}|`) && !l.f && !!l.a === watched && Math.sign(l.d) === Math.sign(delta) ? takenBack(l) : l));
   Object.assign(feed.profile, taught(feed.lessons));
 }
 export function forget(feed, of, key, at = Date.now()) {

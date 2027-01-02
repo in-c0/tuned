@@ -14,10 +14,18 @@ def live(r):
     except urllib.error.HTTPError as e: r.fulfill(status=e.code, body=e.read())
 
 
+CLOCK = "(()=>{const now=Date.now.bind(Date);window.__ahead=0;Date.now=()=>now()+window.__ahead})()"
+
+
+def tick(p, fr, t, step=2):
+    """The page trusts no video that runs faster than a clock, so its clock runs along."""
+    p.evaluate("async([s,t,d])=>{window.__ahead+=d*1000;document.querySelector(s).contentWindow.postMessage(JSON.stringify({step:t}),'*');await new Promise(r=>setTimeout(r,25))}", [fr, t, step])
+
+
 def play(p, n=0, upto=60, step=2):
     c = p.locator(".item[data-id^='yt:']:has([data-play])").nth(n); cid = c.get_attribute("data-id"); c.locator("[data-play]").click()
     fr = f'.item[data-id="{cid}"] iframe'; p.wait_for_selector(fr); p.wait_for_timeout(1700)
-    for t in range(0, upto + 1, step): p.evaluate("([s,t])=>document.querySelector(s).contentWindow.postMessage(JSON.stringify({step:t}),'*')", [fr, t])
+    for t in range(0, upto + 1, step): tick(p, fr, t, step)
     p.wait_for_timeout(500); return cid
 
 
@@ -25,7 +33,7 @@ lessons = lambda p, name: [l for l in feed(p, name)["lessons"] if l.get("a") and
 
 
 def check(b):
-    p = new_page(context(b)); asked = []
+    p = new_page(context(b)); p.add_init_script(CLOCK); asked = []
     p.route("**youtube-nocookie.com/**", lambda r: r.fulfill(body=PLAYER, content_type="text/html"))
     nexts = []
     def nxt(r):
@@ -38,6 +46,9 @@ def check(b):
     cid = play(p, 1, 0); p.evaluate("s=>document.querySelector(s).contentWindow.postMessage(JSON.stringify({step:95}),'*')", f'.item[data-id="{cid}"] iframe'); p.wait_for_timeout(400)
     need(not p.locator(".learn").count(), "jumping to the end counted as watching")
     need(not lessons(p, "Pottery"), "it learned before anybody agreed")
+    c9 = p.locator(".item[data-id^='yt:']:has([data-play])").nth(3); i9 = c9.get_attribute("data-id"); c9.locator("[data-play]").click(); f9 = f'.item[data-id="{i9}"] iframe'; p.wait_for_selector(f9); p.wait_for_timeout(1700)
+    for t in range(0, 61, 2): p.evaluate("([s,t])=>document.querySelector(s).contentWindow.postMessage(JSON.stringify({step:t}),'*')", [f9, t])
+    p.wait_for_timeout(300); need(not p.locator(".learn").count(), "a minute in an instant, which is dragging, counted as watching")
     play(p, 2, 60); need(p.locator(".learn").count() == 1, "nothing asked after most of a video"); need(not lessons(p, "Pottery"), "it learned before the answer")
     p.click("[data-w=here]"); need(len(lessons(p, "Pottery")) == 1, "a yes did not count the video it was asked about")
     need(json.dumps(feed(p, "Space"), sort_keys=True) == other, "another feed changed"); need(feed(p, "Space")["auto"] == 0, "only here turned it on elsewhere")
