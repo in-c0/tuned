@@ -20,6 +20,7 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
     // Kept in memory only, for the one tab it was opened for, and gone with it.
     if (m.do === "brought") { const tab = await chrome.tabs.create({ url: "about:blank", openerTabId: sender.tab.id, index: sender.tab.index + 1 }); await chrome.storage.session.set({ [`brought:${tab.id}`]: m.page }); await chrome.tabs.update(tab.id, { url: "https://justtuned.com/feeds#b" }); return true; }
     if (m.do === "brought?" && TUNED.test(sender.url || "")) { const k = `brought:${sender.tab.id}`, p = (await chrome.storage.session.get(k))[k]; await chrome.storage.session.remove(k); return p && Date.now() - p.at < 600_000 ? p : null; }
+    if (m.do === "drop") return chrome.storage.session.clear();
     if (m.do === "close") return chrome.tabs.remove(sender.tab.id);
   })().then((r) => reply(r ?? null), () => reply(null));
   return true;

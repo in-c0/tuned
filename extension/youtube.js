@@ -124,7 +124,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   const PLACES = { "/feed/channels": "your subscriptions", "/feed/subscriptions": "your subscriptions", "/feed/history": "your history", "/": "what YouTube shows you", "/playlist": "this playlist" };
   /** What a link is called, and nothing that lies around it: on YouTube one link can hold the picture, its length and "Watch later", or a channel's whole description. */
   const NAMED = "#video-title,h3,ytd-channel-name #text,#channel-title #text,#channel-title,.yt-lockup-metadata-view-model__title";
-  const nameOf = (a) => { const e = a.matches(NAMED) ? a : a.closest("h3") || a.querySelector(NAMED); return (e ? e.getAttribute("title") || e.textContent : a.title || (a.childElementCount ? "" : a.textContent)).replace(/, [\d.,]+ ?(thousand|million|billion|[KMB])? views$/i, ""); };
+  const nameOf = (a) => { const e = a.matches(NAMED) ? a : a.closest("h3") || a.querySelector(NAMED); return (e ? e.getAttribute("title") || e.textContent : a.title || (!a.childElementCount ? a.textContent : videoOf(a.href) ? "" : [...a.childNodes].filter((n) => n.nodeType === 3).map((n) => n.data).join(" ").trim() || a.querySelector("span,yt-formatted-string")?.textContent || "")).replace(/, [\d.,]+ ?(thousand|million|billion|[KMB])? views$/i, ""); };
   async function bring() {
     const shownNow = (q) => [...document.querySelectorAll(q)].find((e) => e.getClientRects().length), root1 = location.pathname === "/playlist" && shownNow("ytd-playlist-video-list-renderer") || shownNow("ytd-browse #primary") || shownNow("main") || document.body;
     const links = [...root1.querySelectorAll("a[href]")].filter((a) => !a.closest("ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-promoted-video-renderer,ytd-playlist-header-renderer,ytd-playlist-sidebar-renderer")).map((a) => ({ href: a.href, text: nameOf(a), card: a.closest(`${CARD},ytd-channel-renderer`) })), cards = new Map(), got = shown(links.map((l) => ({ ...l, card: l.card ? cards.get(l.card) ?? (cards.set(l.card, cards.size + 1), cards.size) : 0 })));
@@ -144,7 +144,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     const back = noted(BACK), home = back && channels.find((c) => c.key === back.key), kids = [];
     if (other) kids.push(h("button", { className: "pill warn", onclick: () => go(mine.key, here(), label(mine)) }, h("span", {}, `YouTube is now on ${label(other)}`), h("small", {}, `Switch back to ${label(mine)}`)));
     else {
-      kids.push(h("button", { className: "pill", "aria-label": `Watching in ${label(mine)}. Switch channel`, title: "Alt+W", style: `--c:${color(mine)}`, onclick: () => panel(videoOf(location.href) ? here() : null) }, h("i", { className: "dot" }), h("span", {}, `Watching as ${label(mine)}`), h("small", {}, "Switch")));
+      kids.push(h("button", { className: "pill", "aria-label": `Watching in ${label(mine)}. Switch channel`, title: "Alt+W", style: `--c:${color(mine)}`, onclick: () => panel(videoOf(location.href) ? here() : null) }, h("i", { className: "dot" }), h("span", {}, `Watching as ${label(mine)}`), h("small", {}, channels.length < 2 ? "Start a feed from here" : PLACES[location.pathname] ? "Switch, or start a feed" : "Switch")));
       if (home && back.key !== mine.key) kids.push(h("button", { className: "pill", onclick: () => { note(BACK, null); go(back.key, back.url, label(home)); } }, h("span", {}, `← Back to ${label(home)}`)));
     }
     bar.replaceChildren(...kids); bar.hidden = false;
