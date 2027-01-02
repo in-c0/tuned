@@ -20,13 +20,13 @@ def fresh(browser, raw):
 
 
 def usable(page, label, good):
-    ok = wait_until(lambda: page.locator(".tile:visible, input[name=n]:visible").count(), 6, page=page)
+    ok = wait_until(lambda: page.locator(".tile:visible, [name=n]:visible").count(), 6, page=page)
     need(not page.errors, f"{label}: the page broke with “{page.errors[0] if page.errors else ''}” and shows “{one_line(page.locator('body').inner_text(), 80)}”")
     need(ok, f"{label}: the person sees no feeds and nothing to start with, only “{one_line(page.locator('body').inner_text(), 80)}”")
     for n in good:
         need(page.locator(".tile[data-open]").filter(has_text=n).count(), f"{label}: the undamaged feed {n} is not on the wall")
     if not good:
-        need(page.locator("[data-i]:visible, input[name=n]:visible, [data-new]:visible").count(), f"{label}: there is no way to start again")
+        need(page.locator("[data-i]:visible, [name=n]:visible, [data-new]:visible").count(), f"{label}: there is no way to start again")
 
 
 def check(browser):
