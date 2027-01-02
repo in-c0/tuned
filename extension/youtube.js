@@ -122,12 +122,14 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
 
   /** What somebody already has: only when they press it, only what this page shows them now, and nothing goes anywhere until they have looked through it on Tuned. */
   const PLACES = { "/feed/channels": "your subscriptions", "/feed/subscriptions": "your subscriptions", "/feed/history": "your history", "/": "what YouTube shows you", "/playlist": "this playlist" };
+  /** What a link is called, and nothing that lies around it: on YouTube one link can hold the picture, its length and "Watch later", or a channel's whole description. */
+  const NAMED = "#video-title,h3,ytd-channel-name #text,#channel-title #text,#channel-title,.yt-lockup-metadata-view-model__title";
+  const nameOf = (a) => { const e = a.matches(NAMED) ? a : a.closest("h3") || a.querySelector(NAMED); return (e ? e.getAttribute("title") || e.textContent : a.title || (a.childElementCount ? "" : a.textContent)).replace(/, [\d.,]+ ?(thousand|million|billion|[KMB])? views$/i, ""); };
   async function bring() {
-    const root1 = document.querySelector("ytd-browse:not([hidden]) #primary, ytd-browse:not([hidden])") || document.querySelector("main") || document.body;
-    const links = [...root1.querySelectorAll("a[href]")].map((a) => ({ href: a.href, text: a.title || a.textContent, card: a.closest(`${CARD},ytd-channel-renderer`) })), cards = new Map(), got = shown(links.map((l) => ({ ...l, card: l.card ? cards.get(l.card) ?? (cards.set(l.card, cards.size + 1), cards.size) : 0 })));
+    const shownNow = (q) => [...document.querySelectorAll(q)].find((e) => e.getClientRects().length), root1 = location.pathname === "/playlist" && shownNow("ytd-playlist-video-list-renderer") || shownNow("ytd-browse #primary") || shownNow("main") || document.body;
+    const links = [...root1.querySelectorAll("a[href]")].filter((a) => !a.closest("ytd-ad-slot-renderer,ytd-in-feed-ad-layout-renderer,ytd-promoted-video-renderer,ytd-playlist-header-renderer,ytd-playlist-sidebar-renderer")).map((a) => ({ href: a.href, text: nameOf(a), card: a.closest(`${CARD},ytd-channel-renderer`) })), cards = new Map(), got = shown(links.map((l) => ({ ...l, card: l.card ? cards.get(l.card) ?? (cards.set(l.card, cards.size + 1), cards.size) : 0 })));
     if (!got.videos.length && !got.makers.length) return cover("Nothing to bring from here", ["Scroll until you see what you want to bring, then press it again."], [act("Close", () => cover(null))]);
-    await keep.set({ brought: { ...got, from: PLACES[location.pathname] || "this page", key: mine?.key || "", at: Date.now() } });
-    await chrome.runtime.sendMessage({ do: "brought" });
+    await chrome.runtime.sendMessage({ do: "brought", page: { ...got, from: PLACES[location.pathname] || "this page", key: mine?.key || "", at: Date.now() } });
   }
   /** Something was about to start here after YouTube moved to another channel in another tab. */
   function ask() {
@@ -138,7 +140,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   function paint() {
     const other = moved;
     if (lost) { bar.replaceChildren(h("button", { className: "pill warn", onclick: () => location.assign(picker(here())) }, h("span", {}, "Channel unknown"), h("small", {}, "See your channels on YouTube"))); bar.hidden = false; return; }
-    if (!mine || channels.length < 2) { bar.hidden = true; return; }
+    if (!mine || channels.length < 2 && !PLACES[location.pathname]) { bar.hidden = true; return; }
     const back = noted(BACK), home = back && channels.find((c) => c.key === back.key), kids = [];
     if (other) kids.push(h("button", { className: "pill warn", onclick: () => go(mine.key, here(), label(mine)) }, h("span", {}, `YouTube is now on ${label(other)}`), h("small", {}, `Switch back to ${label(mine)}`)));
     else {
@@ -198,7 +200,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   addEventListener("scroll", () => { grab.hidden = true; }, { passive: true, capture: true });
   grab.addEventListener("pointerenter", () => document.querySelectorAll(PREVIEW).forEach((p) => p.querySelectorAll("video").forEach((v) => v.pause())));
   grab.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); grab.hidden = true; if (meant) go(meant.key, place(over1), label(meant)); else panel(over1); });
-  document.addEventListener("keydown", (e) => { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW" && channels.length > 1) { e.preventDefault(); const a = document.activeElement?.closest?.("a[href]"); panel(a && videoOf(a.href) ? a.href : videoOf(location.href) ? here() : null); } }, true);
+  document.addEventListener("keydown", (e) => { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW" && (channels.length > 1 || channels.length && PLACES[location.pathname])) { e.preventDefault(); const a = document.activeElement?.closest?.("a[href]"); panel(a && videoOf(a.href) ? a.href : videoOf(location.href) ? here() : null); } }, true);
   addEventListener("pageshow", (e) => { if (e.persisted && over.firstChild) location.reload(); });
 
   chrome.storage.onChanged.addListener((c, area) => {

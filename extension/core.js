@@ -67,8 +67,9 @@
     for (const { href, text, card } of links) {
       let u; try { u = new URL(href, YT); } catch { continue; } if (u.origin !== YT) continue;
       const v = videoOf(u.href), t = String(text || "").replace(/\s+/g, " ").trim();
-      if (v) { const had = videos.get(v) || { id: v, title: "", by: "", card }; if (t.length > had.title.length && t.length < 200 && !/^[\d:.\s]+$/.test(t)) had.title = t; videos.set(v, had); continue; }
-      const at = decodeURIComponent(u.pathname).match(/^\/(@[^/]+|channel\/UC[\w-]{22})\/?$/)?.[1]; if (!at || !t || t.length > 90) continue;
+      if (v) { const had = videos.get(v) || { id: v, title: "", by: "", card }; if (!had.title && t && !/^[\d:.\s]+$/.test(t)) had.title = t.slice(0, 300); videos.set(v, had); continue; }
+      let path; try { path = decodeURIComponent(u.pathname); } catch { continue; }
+      const at = path.match(/^\/(@[^/]+|channel\/UC[\w-]{22})\/?$/)?.[1]; if (!at || !t || t.length > 90) continue;
       const ref = at.replace("channel/", ""); if (!makers.has(ref)) makers.set(ref, { ref, name: t, n: 0 });
       for (const x of videos.values()) if (card && x.card === card && !x.by) { x.by = makers.get(ref).name; makers.get(ref).n++; }
     }
