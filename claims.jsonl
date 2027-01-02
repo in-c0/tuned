@@ -203,3 +203,4 @@
 {"v":1,"event":"claim","resource":"executor","cycle":"2026-12-27/w14","holder":"vm:32669","nonce":"e1ef02f2-a9d1-4265-960b-0a8f96696811","at":"2026-12-27T05:47:06.127Z","ttlSeconds":5400}
 {"v":1,"event":"release","resource":"executor","cycle":"2026-12-27/w14","holder":"vm:32669","nonce":"e1ef02f2-a9d1-4265-960b-0a8f96696811","at":"2026-12-27T05:51:39.314Z","outcome":"completed"}
 {"v":1,"event":"claim","resource":"executor","cycle":"2027-01-02/w20","holder":"free-allowance","nonce":"dc8acbea-a201-4b26-bbd7-7c8efca58893","at":"2027-01-02T13:02:11.548Z","ttlSeconds":5400}
+{"v":1,"event":"release","resource":"executor","cycle":"2027-01-02/w20","holder":"free-allowance","nonce":"dc8acbea-a201-4b26-bbd7-7c8efca58893","at":"2027-01-02T13:02:19.588Z","outcome":"completed"}
