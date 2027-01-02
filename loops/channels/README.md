@@ -105,13 +105,26 @@ feeds. It syncs inside the encrypted copy and is never part of a shared or publi
 | JT-017 provenance | YouTube's recommendations are only ever shown on YouTube |
 | JT-018 less friction for real people | nobody observed yet |
 
-## Trying it with real channels (ten minutes, one person with two channels or more)
+## Trying it with real channels (one session of ten minutes, a computer with Chrome, an account with two channels or more)
 
-1. /feeds, "Bring them here", install, "Show my channels". Is every channel listed, under the right account?
-2. Link two. Press Open on each. Is the home page the one they know?
-3. On YouTube, point at a video for the other interest, "Watch in…". Check YouTube's history **in both channels**: it must be in one only.
-4. Keep a second YouTube tab open during a switch. Does the yellow notice appear?
-5. "Watch privately". Is the video absent from both histories?
+Everything below has only met a stand-in for YouTube. Each line says what to look at; a "no" anywhere is a result, not a failure of the person.
+
+Before: justtuned.com, "I already keep several YouTube channels", install as the page says, "Show my channels". Link two channels to two interests. Turn on "Learn from YouTube itself" for one (Algorithm).
+
+| | Do | Look at |
+|---|---|---|
+| 1 | Look at the list | every channel there, under the right account? |
+| 2 | Press each channel on the front page | the YouTube home they know? |
+| 3 | On YouTube, hover a video plainly for the other interest | does it offer to switch? Press it: does it play there? |
+| 4 | Hover five ordinary videos | does it keep quiet? |
+| 5 | Look at YouTube's history in both channels | is each video only where it was watched? |
+| 6 | In the learning channel, watch half of a short video, then let the next one play by itself | does it say it learned, once for each? |
+| 7 | The same with a Short, and from a playlist | the same? |
+| 8 | Keep a second YouTube tab open during a switch | the yellow notice? |
+| 9 | On the history page: Alt+W, "Start a feed from your history" | are the titles and makers right, nothing from the side menu, nothing missing? |
+| 10 | Play one video on justtuned.com to its half, on the phone too | does it play, does the line under it change? |
+
+If 1, 3 or 5 is a no, the extension is not published. 6, 7 and 9 depend on how YouTube builds its pages today and can be mended from what was seen.
 
 Then five people who already do this, recruited with consent: time and presses for their usual switch against ours, wrong-channel plays, and whether the
 extension is still in use after 7 and 30 days. Under three of five still using it after 7 days means the switch was not the problem.
