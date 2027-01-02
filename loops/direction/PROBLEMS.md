@@ -38,3 +38,19 @@ address nor its exact words were found. What made that workaround good, in ChatG
 
 Updates 2027-01-02, evening: 11 the same kind of sentence that failed with no allowance now gives 10 of 10 (three sentences, read by the builder); 15 about 8.4 s instead of 17 to 20;
 fair comparison with a skilled search won 6.5 to 4.8 (bench-2.md).
+
+## Order of work after Batch 2 (ChatGPT's steering, 2027-01-02)
+
+The creation of feeds improved and the strangers' overall score did not (6.5 and 5, then 6 and 6). Next is what it is like to live with a feed, not more relevance.
+
+1. A grown direction keeps the sentence it came from (23).
+2. Something really plays on a real phone. One stranger saw "Video unavailable"; not known whether that is the test browser.
+3. Something to watch sooner (15).
+4. The shelf grows where interests showed a gap, not as a list of 1,593 to finish. Whether it covers arbitrary interests is unproven.
+5. Today never shows what was already seen.
+6. First screen: content before colour, switching between examples visible on a phone, no extra "Open this feed" step, a clearer word than "Add", real people's finds in the browsing and not only under "Follow others".
+
+How it will be judged: fresh reviewers spend thirty minutes living with it and note every moment they would rather be on YouTube. For people, after some days and without reminders: "If Tuned disappeared tomorrow, what would you genuinely miss?"
+
+Not accepted as evidence: 6.5 to 4.8 says better retrieval for a stated wish than one skilled search, not better recommendation. (Its interval was taken over the sixteen sentences with the two judges averaged, so the pairing is counted; that judges and builder are one model family is not.)
+
