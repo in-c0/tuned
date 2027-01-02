@@ -9,7 +9,7 @@ const KEEP = "tuned.keep.v1";
 export const SOURCE_IDS = ["youtube", "shorts", "papers", "podcasts", "code", "discussions"];
 /** A feed learns from its last MAX_LESSONS lessons. */
 const MAX_LOG = 300, MAX_DONE = 4000, MAX_LESSONS = 500;
-const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", "people", "pub", "yt", "paths", "auto", "pos", "away", ...DIALS.map(([k]) => `dial:${k}`)];
+const SETTINGS = ["name", "color", "query", "more", "less", "src", "channels", "people", "pub", "yt", "paths", "auto", "open", "pos", "away", ...DIALS.map(([k]) => `dial:${k}`)];
 const readSetting = (f, k) => (k.startsWith("dial:") ? f.dials[k.slice(5)] : f[k]);
 const writeSetting = (f, k, v) => { if (k.startsWith("dial:")) f.dials[k.slice(5)] = v; else f[k] = v; };
 
@@ -36,7 +36,7 @@ export function cleanItem(i) {
 function cleanLesson(l) {
   const o = obj(l), w = list(o.w).filter((x) => typeof x === "string").map((x) => x.slice(0, 60)).slice(0, 12);
   if (!text(o.k, 260)) return null;
-  const base = { k: text(o.k, 260), at: time(o.at) || 1, w, b: text(o.b, 200), ...(o.a ? { a: 1 } : {}), ...(o.x ? { x: 1 } : {}) };
+  const base = { k: text(o.k, 260), at: time(o.at) || 1, w, b: text(o.b, 200), ...(o.a ? { a: 1, ...(text(o.i, 200) ? { i: text(o.i, 200) } : {}), ...(text(o.p, 44) ? { p: text(o.p, 44) } : {}), ...(/^UC[\w-]{22}$/.test(o.c?.id) ? { c: { id: o.c.id, name: text(o.c.name, 80) } } : {}), ...(o.s ? { s: 1 } : {}) } : {}), ...(o.x ? { x: 1 } : {}) };
   if (o.n) return { ...base, d: 0, n: 1 };
   if (o.set) return { ...base, set: { terms: numbers(obj(o.set).terms, 3), by: numbers(obj(o.set).by, 3) } };
   if (o.f === "terms" || o.f === "by" || o.f === "basics") return { ...base, f: o.f };
@@ -62,9 +62,9 @@ export function cleanFeed(f) {
   const yt = text(o.yt?.name, 80) ? { key: /^[0-9a-f]{24}$/.test(o.yt.key) ? o.yt.key : "", name: text(o.yt.name, 80), handle: text(o.yt.handle, 60) } : null;
   const liked = list(o.liked).map((l) => { const item = cleanItem(l?.item); return item && { item, at: time(l.at) || 1 }; }).filter(Boolean).slice(0, 120);
   // Directions its owner let it take beside the sentence, each with the makers found for it.
-  const paths = list(o.paths).filter((p, i, all) => text(p?.q, 200).trim() && text(p?.label, 44).trim() && all.findIndex((x) => x?.q === p.q) === i).slice(0, o.open ? 7 : 4).map((p) => ({ q: text(p.q, 200), label: text(p.label, 44), ...(p.seed ? { seed: 1 } : {}), ...(p.grew ? { grew: 1 } : {}), ...(p.hit > 0 ? { hit: Math.min(99, +p.hit) } : {}), ...(p.no > 0 ? { no: 1 } : {}), ...(list(p.channels).length ? { channels: list(p.channels).filter((c) => /^UC[\w-]{22}$/.test(c?.id)).slice(0, 9).map((c) => ({ id: c.id, name: text(c.name, 80) })) } : {}) }));
+  const paths = list(o.paths).filter((p, i, all) => text(p?.q, 200).trim() && text(p?.label, 44).trim() && all.findIndex((x) => x?.q === p.q) === i).slice(0, o.open ? 7 : 4).map((p) => ({ q: text(p.q, 200), label: text(p.label, 44), ...(p.seed ? { seed: 1 } : {}), ...(p.grew ? { grew: 1, of: list(p.of).filter((x) => typeof x === "string").map((x) => x.slice(0, 200)).slice(0, 12) } : {}), ...(p.no > 0 ? { no: 1 } : {}), ...(list(p.channels).length ? { channels: list(p.channels).filter((c) => /^UC[\w-]{22}$/.test(c?.id)).slice(0, 9).map((c) => ({ id: c.id, name: text(c.name, 80) })) } : {}) }));
   return {
-    people, pub, yt, liked, paths, auto: o.auto === 1 ? 1 : o.auto === -1 ? -1 : 0, ...(o.open ? { open: 1 } : {}), pos: +o.pos > 0 ? Math.min(1e6, +o.pos) : 0, away: o.away ? 1 : 0, grown: +o.grown || 0,
+    people, pub, yt, liked, paths, auto: o.auto === 1 ? 1 : o.auto === -1 ? -1 : 0, open: o.open ? 1 : 0, pos: +o.pos > 0 ? Math.min(1e6, +o.pos) : 0, away: o.away ? 1 : 0, grown: +o.grown || 0,
     id: o.id, name, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : "#F2B705", query: text(o.query, 200), more: text(o.more, 200), less: text(o.less, 200), dials,
     src: SOURCE_IDS.filter((s) => list(o.src).includes(s)), channels, set: numbers(o.set, 1e14), lessons,
     profile: { ...taught(lessons), done: Object.fromEntries(done), back: numbers(p.back, 1e14), shown },
@@ -89,7 +89,7 @@ function mergeFeed(mine, theirs) {
     if (b > a || (b === a && JSON.stringify(y) > JSON.stringify(x))) { writeSetting(mine, k, structuredClone(y)); if (b) mine.set[k] = b; }
   }
   const lessons = new Map(mine.lessons.map((l) => [l.k, l]));
-  for (const l of theirs.lessons) { const m = lessons.get(l.k); if (!m) lessons.set(l.k, l); else if (l.x) lessons.set(l.k, { ...m, x: 1 }); }
+  for (const l of theirs.lessons) { const m = lessons.get(l.k); if (!m) lessons.set(l.k, l); else if (l.x || l.s) lessons.set(l.k, { ...m, ...(l.x ? { x: 1 } : {}), ...(l.s ? { s: 1 } : {}) }); }
   mine.lessons = [...lessons.values()].sort((a, b) => a.at - b.at || (a.k < b.k ? -1 : 1)).slice(-MAX_LESSONS);
   const done = unite(mine.profile.done, theirs.profile.done, later), back = unite(mine.profile.back, theirs.profile.back, later);
   for (const [id, t] of Object.entries(back)) { if (done[id] > t) delete back[id]; else delete done[id]; }

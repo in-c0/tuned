@@ -209,7 +209,7 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
     const recent = run.slice(-6);
     for (let i = 0; i < Math.min(pool.length, 90); i++) {
       const c = pool[i];
-      const s = c.total - [0, 0.6, 1.5, 3, 5, 7, 9][recent.filter((r) => r.item.by === c.item.by).length] - [0, 1.4, 3, 5, 7, 9, 9][c.item.via && !c.item.sent ? recent.filter((r) => r.item.via === c.item.via).length : 0] - (c.item.kind === "video" ? 0 : recent.filter((r) => r.item.kind === c.item.kind).length * 0.4) - (c.item.sent ? 0 : Math.min(3, recent.reduce((n, r) => n + alike(c.item, r.item), 0)));
+      const s = c.total - [0, 0.6, 1.5, 3, 5, 7, 9][recent.filter((r) => r.item.by === c.item.by).length] - [0, 1.4, 3, 5, 7, 9, 9][c.item.via && !c.item.sent ? recent.filter((r) => r.item.via === c.item.via).length : 0] - (c.item.kind === "video" ? 0 : recent.filter((r) => r.item.kind === c.item.kind).length * 0.4) - (c.item.begin ? [0, 1, 3, 5, 7, 9, 9][recent.filter((r) => r.item.path === c.item.path).length] : 0) - (c.item.sent ? 0 : Math.min(3, recent.reduce((n, r) => n + alike(c.item, r.item), 0)));
       if (s > top) { top = s; best = i; }
     }
     const [x] = pool.splice(best, 1); out.push(x); run.push(x);
