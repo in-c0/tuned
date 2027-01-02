@@ -5,7 +5,7 @@
 (() => {
   // YouTube's own pages on the way through a switch. What to check on arrival is left for the page after them.
   if (window.top !== window || location.pathname === "/signin") return;
-  const { parse, named, shared, place, door, activeOf, videoOf, belongs, picker } = TunedCore;
+  const { parse, named, shared, place, door, activeOf, videoOf, belongs, shown, picker } = TunedCore;
   const keep = chrome.storage.local, SWITCH = "tuned.switch", BACK = "tuned.back";
   const note = (k, v) => { try { v ? sessionStorage.setItem(k, JSON.stringify(v)) : sessionStorage.removeItem(k); } catch { /* lasts for this page */ } };
   const noted = (k) => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } };
@@ -108,7 +108,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     draw();
     const find = channels.length > 8 && h("input", { type: "search", placeholder: `Find one of ${channels.length}`, "aria-label": "Find a channel", oninput: (e) => draw(e.target.value) });
     const box = h("div", { className: "panel", role: "dialog", "aria-modal": "true", "aria-label": title.textContent }, title, v && !elsewhere ? h("p", { className: "about" }, "It is already open here, so this channel may have counted it.") : null, find, list,
-      h("div", { className: "foot" }, elsewhere ? act("Watch privately, or save for later", () => { close(); window.open(`https://justtuned.com/feeds#w=${v}`, "_blank", "noopener"); }) : null, act("Close", close)));
+      h("div", { className: "foot" }, elsewhere ? act("Watch privately, or save for later", () => { close(); window.open(`https://justtuned.com/feeds#w=${v}`, "_blank", "noopener"); }) : null, PLACES[location.pathname] && !v ? act(`Start a feed from ${PLACES[location.pathname]}`, () => { close(); bring(); }) : null, act("Close", close)));
     box.addEventListener("keydown", (e) => {
       e.stopPropagation();
       const all = [...box.querySelectorAll("button,input")], i = all.indexOf(root.activeElement), step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
@@ -120,6 +120,15 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     (find || list.querySelector("button"))?.focus();
   }
 
+  /** What somebody already has: only when they press it, only what this page shows them now, and nothing goes anywhere until they have looked through it on Tuned. */
+  const PLACES = { "/feed/channels": "your subscriptions", "/feed/subscriptions": "your subscriptions", "/feed/history": "your history", "/": "what YouTube shows you", "/playlist": "this playlist" };
+  async function bring() {
+    const root1 = document.querySelector("ytd-browse:not([hidden]) #primary, ytd-browse:not([hidden])") || document.querySelector("main") || document.body;
+    const links = [...root1.querySelectorAll("a[href]")].map((a) => ({ href: a.href, text: a.title || a.textContent, card: a.closest(`${CARD},ytd-channel-renderer`) })), cards = new Map(), got = shown(links.map((l) => ({ ...l, card: l.card ? cards.get(l.card) ?? (cards.set(l.card, cards.size + 1), cards.size) : 0 })));
+    if (!got.videos.length && !got.makers.length) return cover("Nothing to bring from here", ["Scroll until you see what you want to bring, then press it again."], [act("Close", () => cover(null))]);
+    await keep.set({ brought: { ...got, from: PLACES[location.pathname] || "this page", key: mine?.key || "", at: Date.now() } });
+    await chrome.runtime.sendMessage({ do: "brought" });
+  }
   /** Something was about to start here after YouTube moved to another channel in another tab. */
   function ask() {
     if (over.firstChild) return;

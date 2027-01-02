@@ -2,12 +2,15 @@
 // and opens things in the right one. Without it, YouTube's own picker asks, and then goes to the same place.
 import { meaning, words } from "./rank.js";
 let known = { version: "", connected: false, channels: [], readAt: 0, signedOut: false }, listener = () => {};
-let taken = () => {};
+let taken = () => {}, gotBrought = () => {};
+/** What somebody brought from a page of YouTube. Handed over once, and then the extension has forgotten it. */
+export const askBrought = () => new Promise((ok) => { gotBrought = ok; say({ do: "brought?" }); setTimeout(() => ok(null), 2500); });
 /** Videos somebody stayed with on YouTube, in a channel whose feed may learn from it, and those they took back there. */
 export const whenStayed = (fn) => { taken = fn; };
 const say = (m) => window.postMessage({ tuned: "page", ...m }, location.origin);
 addEventListener("message", (e) => {
   if (e.source !== window || e.origin !== location.origin || e.data?.tuned !== "extension") return;
+  if ("brought" in e.data) return void gotBrought(e.data.brought);
   const { version, connected, channels, readAt, signedOut, stayed, unstayed } = e.data, before = JSON.stringify(known);
   known = { version: String(version || ""), connected: !!connected, readAt: +readAt || 0, signedOut: !!signedOut, channels: (Array.isArray(channels) ? channels : []).filter((c) => /^[0-9a-f]{24}$/.test(c?.key)) };
   if (JSON.stringify(known) !== before) listener();

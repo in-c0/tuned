@@ -16,6 +16,8 @@ chrome.runtime.onMessage.addListener((m, sender, reply) => {
       await chrome.storage.session.remove(k);
       return e && Date.now() - e.at < 60_000 ? e : null;
     }
+    // To look through what was brought: never into a feed by itself.
+    if (m.do === "brought") { await chrome.tabs.create({ url: "https://justtuned.com/feeds#b", openerTabId: sender.tab.id, index: sender.tab.index + 1 }); return true; }
     if (m.do === "close") return chrome.tabs.remove(sender.tab.id);
   })().then((r) => reply(r ?? null), () => reply(null));
   return true;

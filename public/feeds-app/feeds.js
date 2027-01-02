@@ -965,6 +965,7 @@ function route() {
   const h = location.hash; document.getElementById("toast").classList.remove("on");
   document.querySelectorAll("dialog").forEach((d) => d.close());
   const toWall = () => { lead = []; const from = current; current = null; playing = null; token++; wall(); return from; };
+  if (h === "#b") { toWall(); return void broughtDialog(); }
   if (h.startsWith("#a=") || h.startsWith("#k=")) { history.replaceState(0, "", "/feeds"); toWall(); return h[1] === "a" ? importDialog(h.slice(3)) : restoreDialog(h.slice(3)); }
   const w = h.match(/^#w=([\w-]{11})$/)?.[1]; if (w) { current = null; playing = null; token++; return void watchView(w); }
   const f = h.startsWith("#f=") && byId(h.slice(3));
@@ -987,6 +988,28 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 arrived(); route(); takeAlong(); meet();
 /** A channel named by hand, on a phone say, is the one of that name found here, if there is only one. */
 function recognise() { for (const f of state.feeds) if (f.yt && !f.yt.key) { const c = tube.youtube().channels.filter((x) => same(x.name, f.yt.name)); if (c.length === 1) edit(f, () => { f.yt = { key: c[0].key, name: c[0].name, handle: c[0].handle }; }, true); } }
+/** Looking through what came from YouTube. Nothing is in a feed, and nothing has left the browser, before the button that says so. */
+async function broughtDialog() {
+  history.replaceState(0, "", "/feeds"); const b = await tube.askBrought(); if (!b) return toast("There is nothing to look through. Press it on YouTube again.", null, 5000);
+  const clean = (x, n) => String(x || "").replace(/\s+/g, " ").trim().slice(0, n), makers = (b.makers || []).filter((m) => /^(@[^\s/]{2,40}|UC[\w-]{22})$/.test(m?.ref) && clean(m.name, 80)).slice(0, 300), videos = (b.videos || []).filter((v) => /^[\w-]{11}$/.test(v?.id) && clean(v.title, 200)).slice(0, 200), linked = state.feeds.find((f) => b.key && f.yt?.key === b.key);
+  const chosen = new Set(), d = dialog(`From ${clean(b.from, 40) || "YouTube"}`, `<p class="lead">${makers.length} ${makers.length === 1 ? "maker" : "makers"} and ${videos.length} ${videos.length === 1 ? "video" : "videos"} were on that page. They are only in this browser. Tick what belongs to one interest; the rest is forgotten when you close this.</p>
+  <label class="field">Into<select data-into>${linked ? `<option value="${linked.id}">${esc(linked.name)}</option>` : ""}<option value="new">A new feed</option>${inUse().filter((f) => f !== linked).map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select></label><label class="field" data-newname>What is it about<input name="n" maxlength="200" placeholder="Quantum physics, no pop science" autocomplete="off"></label>
+  <input class="find" type="search" placeholder="Find among them" aria-label="Find among them"><ul class="ids bring">${makers.map((m, i) => `<li><label><input type="checkbox" data-m="${i}"><span><b>${esc(clean(m.name, 80))}</b><small>Maker${m.n ? `, ${m.n} on that page` : ""}</small></span></label></li>`).join("")}${videos.map((v, i) => `<li><label><input type="checkbox" data-v="${i}"><span><b>${esc(clean(v.title, 200))}</b><small>${esc(clean(v.by, 80) || "Video")}</small></span></label></li>`).join("")}</ul>
+  <p class="lead">A maker’s public handle is looked up through our server to find their videos. The titles of videos are not sent.</p><p class="err" role="alert"></p><button class="big" data-take disabled>Tick something first</button>`);
+  const into = d.querySelector("[data-into]"), name = d.querySelector("[data-newname]"), go = d.querySelector("[data-take]"), er = d.querySelector(".err"), rows = [...d.querySelectorAll(".bring li")], fi = d.querySelector(".find");
+  const say = () => { name.hidden = into.value !== "new"; const n = chosen.size, limit = [...chosen].filter((x) => x[0] === "m").length > 12; er.textContent = limit ? "Twelve makers per feed for now." : ""; go.disabled = !n || limit || into.value === "new" && !name.querySelector("input").value.trim(); go.textContent = n ? `Bring ${n}` : "Tick something first"; };
+  fi.oninput = () => rows.forEach((l) => { l.hidden = !l.textContent.toLowerCase().includes(fi.value.toLowerCase()); });
+  d.addEventListener("change", (e) => { const s = e.target.dataset, k = "m" in s ? `m${s.m}` : "v" in s ? `v${s.v}` : ""; if (k) e.target.checked ? chosen.add(k) : chosen.delete(k); say(); }); d.addEventListener("input", say); say();
+  go.onclick = async () => {
+    const ms = [...chosen].filter((x) => x[0] === "m").map((x) => makers[+x.slice(1)]), vs = [...chosen].filter((x) => x[0] === "v").map((x) => videos[+x.slice(1)]); go.disabled = true; go.textContent = "Bringing…";
+    const found = [], missed = []; for (const m of ms) { if (/^UC/.test(m.ref)) { found.push({ id: m.ref, name: clean(m.name, 80) }); continue; } try { const r = await fetch(`/api/discover/channel?u=${encodeURIComponent(m.ref)}`); if (!r.ok) throw 0; const c = await r.json(); found.push({ id: c.id, name: c.name }); } catch { missed.push(clean(m.name, 80)); } }
+    if (!d.open) return; let f = byId(into.value); const isNew = !f; if (isNew) { f = typed(make(name.querySelector("input").value.trim())); store.add(f); warnIfBlocked(); if (b.key && !state.feeds.some((x) => x.yt?.key === b.key)) { const c = tube.youtube().channels.find((x) => x.key === b.key); if (c) edit(f, () => { f.yt = { key: c.key, name: c.name, handle: c.handle || "" }; }); } }
+    const was = f.channels, now = Date.now(), ids = [];
+    if (!edit(f, () => { f.channels = [...f.channels, ...found.filter((c) => !f.channels.some((x) => x.id === c.id))].slice(0, 12); if (!f.src.includes("youtube")) f.src = [...f.src, "youtube"];
+      vs.forEach((v, n) => { const item = store.cleanItem({ id: `yt:${v.id}`, kind: "video", source: "YouTube", title: v.title, url: `https://www.youtube.com/watch?v=${v.id}`, by: clean(v.by, 80) }); if (!item || f.lessons.some((l) => l.k.startsWith(`${item.id}|`) && !l.x)) return; learn(f, item, 0.5, now + n); ids.push(f.lessons.at(-1).k); }); })) return gone();
+    d.close(); reached("brought"); open(f.id); setTimeout(() => toast(`${f.name} starts from ${chosen.size} ${chosen.size === 1 ? "thing" : "things"} you already had${missed.length ? `. Not found: ${missed.slice(0, 3).join(", ")}` : ""}`, () => { if (isNew) { store.remove(f.id); location.hash = ""; return; } edit(f, () => { const k = new Set(ids); f.lessons = f.lessons.filter((l) => !k.has(l.k)).concat(f.lessons.filter((l) => k.has(l.k)).map((l) => ({ ...l, w: [], b: "", x: 1 }))); relearn(f); f.channels = was; }); if (current === f) feedView(f); }, 12000), 500);
+  };
+}
 /** What was watched on YouTube itself, into the feeds of that channel that were told they may. */
 tube.whenStayed((stayed, unstayed) => {
   const n = new Map();
