@@ -6,7 +6,7 @@ from playwright.sync_api import sync_playwright, Error as PWError, TimeoutError 
 BASE = os.environ.get("TUNED_URL", "http://localhost:8802").rstrip("/")
 FEEDS = BASE + "/feeds"
 KEY = "tuned.feeds.v1"
-LIMIT = 145
+LIMIT = int(os.environ.get("LIMIT", "145"))
 
 
 class Fail(Exception):

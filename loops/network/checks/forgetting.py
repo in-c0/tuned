@@ -58,6 +58,18 @@ def check(b):
     vid = play(p, 0, 60); press(p, vid, "data-down"); p.wait_for_timeout(300); need(not lessons(p, F), "Not here kept the lesson"); p.click("[data-undo]"); p.wait_for_timeout(400); need(len(lessons(p, F)) == 1, "undoing Not here lost what watching had taught")
     # 9 a subject given in one tab is not taken away by the other
     two.reload(); settle(two, F, 60); set_algo(p, fields={"query": "small wooden boats"}); p.wait_for_timeout(300); play(two, 1, 60); need(feed(two, F)["query"] and not feed(two, F).get("open"), "the other tab made it a feed without a subject again")
+    # a maker forgotten by name is not asked for again, and a title forgotten and watched again is not sent again
+    e = context(b); g = new_page(e); out2 = []; ready(g, out2, None); begin(g); play(g, 0, 60); by = lessons(g, F)[0]["b"]
+    asked2 = []; g.on("request", lambda r: asked2.append(r.url) if "/api/discover?" in r.url else None)
+    ch = lessons(g, F)[0].get("c", {}).get("id", "none"); g.click("[data-algo]"); g.locator('[data-forget="by"]').first.click(); algo_close(g); asked2.clear(); g.reload(); settle(g, F, 60)
+    need("Becoming" not in g.locator(".status").inner_text(), f"{by} was forgotten and the feed still says what it became from it"); need(not any("q=&yt=" in u and ch in u for u in asked2), "a maker forgotten by name is still asked for")
+    for n in (1, 2): v = play(g, n, 60)
+    need(wait_until(lambda: len(out2) == 1, 5, page=g), "it did not ask after three"); g.wait_for_timeout(800)
+    first = set(out2[0]["kept"]); g.click(f'.item[data-id="{v}"] [data-w=forget]'); g.wait_for_timeout(300); g.reload(); settle(g, F, 60); g.click("[data-kind=seen]"); g.locator(f'.item[data-id="{v}"] [data-back]').click(); g.click("[data-kind=all]"); g.wait_for_timeout(500)
+    if g.locator(f'.item[data-id="{v}"] [data-play]').count():
+        i = g.evaluate("v=>[...document.querySelectorAll(\".item[data-id^='yt:']\")].filter(e=>e.querySelector('[data-play]')).findIndex(e=>e.dataset.id===v)", v); play(g, i, 60)
+    for n in (2, 4, 6): play(g, n, 60)
+    g.wait_for_timeout(600); need(len(out2) >= 2 and not first & set(t for x in out2[1:] for t in x["kept"]), f"a title left twice: {out2}"); need(not g.errors, f"page error: {g.errors}")
     need(not p.errors and not two.errors, f"page error: {p.errors + two.errors}")
     # 4 and 10 a copy asks before it sends; the rule for all can be stopped
     d = context(b); n = new_page(d); out = []; ready(n, out, None)
@@ -65,7 +77,7 @@ def check(b):
     raw = base64.urlsafe_b64encode(json.dumps({"v": 1, "name": F, "query": "", "open": 1, "src": ["youtube"], "channels": [], "dials": {}, "paths": [{"q": "Space", "label": "Space"}, {"q": "Pottery", "label": "Pottery"}]}).encode()).decode().rstrip("=")
     n.goto(FEEDS + "#a=" + raw); n.locator("dialog[open] .big").click(); settle(n, F, 60); need(feed(n, F)["auto"] == 0, "a copy learns before anybody said so")
     play(n, 0, 60); need("go to our server" in n.locator(".learn").inner_text(), "the question does not say that titles are sent"); need(not n.locator("[data-w=all]").count(), "it offers every feed for something only this one does")
-    n.click("[data-w=no]"); n.click("[data-algo]"); need("go to our server" in n.locator("[data-auto-says]").inner_text(), "the switch does not say it either"); need(not n.errors, f"page error: {n.errors}")
+    n.click("[data-w=no]"); need(n.evaluate("localStorage.getItem('tuned.watch')") != "no", "No to one feed was taken for all"); n.click("[data-algo]"); need("go to our server" in n.locator("[data-auto-says]").inner_text(), "the switch does not say it either"); need(not n.errors, f"page error: {n.errors}")
     return "forgetting, switching off and undo hold against an answer on its way, a second tab, replays and a busy server; each title leaves once and with nothing else"
 
 
