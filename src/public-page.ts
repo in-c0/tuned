@@ -2,6 +2,8 @@
 import { BUILD_COMMIT } from "./build-info";
 import { SITE_ORIGIN, esc } from "./pages";
 import type { PublicFeed } from "./people";
+import { LEGAL_CONTACT } from "./legal";
+import type { Pointed } from "./readers";
 
 const lum = (hex: string) => { const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 const on = (hex: string) => (1.05 / (lum(hex) + 0.05) > (lum(hex) + 0.05) / 0.0573 ? "#FFFFFF" : "#17150F");
@@ -24,4 +26,16 @@ export function publicFeedPage(p: PublicFeed): string {
 }
 export function goneFeedPage(held: boolean): string {
   return shell("This page is gone", "Whoever made this page took it down.", "", `<main class="wrap"><header class="top"><a class="mark" href="/feeds">tuned.</a></header><h1>${held ? "This page is being checked." : "This page is gone."}</h1><p class="sub">${held ? "People reported it, so it is out of sight until somebody has looked." : "Whoever made it took it down, or the link is not complete."}</p><p><a class="line" style="display:inline-flex;align-items:center;text-decoration:none" href="/feeds">Make a feed of your own</a></p></main>`);
+}
+
+const ago = (iso: string) => { const d = Math.floor((Date.now() - Date.parse(iso)) / 864e5); return !iso || d < 0 ? "" : d < 1 ? "today" : d === 1 ? "yesterday" : d < 45 ? `${d} days ago` : new Date(iso).toLocaleDateString("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }); };
+const READ = `.rd{max-width:1080px}.rd>p{max-width:60ch}.rd section{border-top:1px solid var(--rule);padding:26px 0 30px;display:grid;gap:14px}.rd h2{font-size:27px;letter-spacing:-.03em;margin:0;line-height:1.1}.rd .of{margin:6px 0 14px;color:var(--soft)}.rd ol{list-style:none;margin:0;padding:0;display:grid;gap:4px}.rd li a{display:block;padding:9px 0;color:inherit;text-decoration:none;font-size:18px;line-height:1.3;font-weight:600;letter-spacing:-.01em}.rd li a:hover{text-decoration:underline}.rd li small{display:block;font-weight:400;font-size:14.5px;letter-spacing:0;color:var(--soft);margin-top:2px}@media(min-width:860px){.rd section{grid-template-columns:300px 1fr;gap:40px}}`;
+/** What people point at on their own sites. The names and the links are theirs; the words on this page are ours. */
+export function readingPage(lists: { slug: string; name: string; site: string; about: string; links: Pointed[] }[]): string {
+  const desc = "What a few careful readers thought was worth their time lately, from their own sites. Follow one and their picks join your feed.";
+  return shell("What people are reading — Tuned", desc, "", `<style>${READ}</style><main class="wrap rd"><header class="top"><a class="mark" href="/">tuned.</a></header><h1>What people are reading.</h1>
+  <p class="sub">These people publish what was worth their time on their own sites. They are not on Tuned and do not recommend it. Follow one, and what they point at joins a feed of yours when it is about that interest.</p>
+  ${[...lists].sort((a, b) => (b.links[0].at || "").localeCompare(a.links[0].at || "")).map((l) => `<section><div><h2>${esc(l.name)}</h2><p class="of">${esc(l.about)}, at <a href="https://${esc(l.site)}" target="_blank" rel="noopener">${esc(l.site)}</a></p><button class="line" data-take="${esc(JSON.stringify({ ref: `b:${l.slug}`, name: l.name, about: l.about }))}" aria-label="Follow ${esc(l.name)}">Follow</button></div><ol>${l.links.slice(0, 4).map((p) => `<li><a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer nofollow">${esc(p.title)}<small>${esc([p.host, ago(p.at)].filter(Boolean).join(" · "))}</small></a></li>`).join("")}</ol></section>`).join("")}
+  <p class="note">We keep the title and address of what they point at and read their public feeds once an hour. If this is your list and you would rather not be here, <a href="mailto:${LEGAL_CONTACT}">tell us</a> and it goes. <a href="/explore">Our own first public feeds</a> are still here too.</p></main>
+  <script>addEventListener("click",function(e){var b=e.target.closest("[data-take]");if(!b)return;try{sessionStorage.setItem("tuned.take",b.dataset.take)}catch(x){}location.href="/feeds"})</script>`, "/reading").replace('<meta name="robots" content="noindex">', "");
 }

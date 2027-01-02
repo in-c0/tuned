@@ -89,3 +89,9 @@ export async function sweepShelf(db: D1Database) {
   await ensure(db);
   await db.batch([db.prepare("DELETE FROM shelf_words WHERE rowid IN (SELECT n FROM shelf WHERE made_on < date('now', '-28 days'))"), db.prepare("DELETE FROM shelf WHERE made_on < date('now', '-28 days')"), db.prepare("DELETE FROM youtube_units WHERE day < date('now', '-40 days')"), db.prepare("DROP TABLE IF EXISTS channel_list")]);
 }
+/** How much of YouTube's day is gone and how full the shelf is, for whoever looks after this. */
+export async function shelfState(db: D1Database) {
+  await ensure(db);
+  const [day, n] = await db.batch<{ n: number }>([db.prepare("SELECT n FROM youtube_units WHERE day = date('now', '-8 hours')"), db.prepare("SELECT COUNT(*) AS n FROM shelf WHERE items != '[]'")]);
+  return { units_today: day.results[0]?.n ?? 0, of: ALL, makers: n.results[0]?.n ?? 0 };
+}

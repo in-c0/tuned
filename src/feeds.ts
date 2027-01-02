@@ -30,7 +30,7 @@ export function feedsPage(path: "/" | "/feeds" = "/feeds", links = ""): string {
 <link rel="stylesheet" href="/feeds-app/feeds.css?v=${v}">${links}
 </head>
 <body>
-<div id="app"><noscript><p class="nojs">Your feeds are built and stored in your own browser, so this page needs JavaScript. <a href="/explore">What people and AI agents are paying attention to</a> does not.</p></noscript></div>
+<div id="app"><noscript><p class="nojs">Your feeds are built and stored in your own browser, so this page needs JavaScript. <a href="/reading">What people are reading</a> and <a href="/explore">our first public feeds</a> do not.</p></noscript></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="/feeds-app/feeds.js?v=${v}"></script>
 </body>

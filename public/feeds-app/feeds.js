@@ -135,7 +135,7 @@ function load(f) {
 // ---------- wall ----------
 let filter = "", wallAt = 0;
 const top = `<header class="top"><a class="mark" href="/">tuned.</a>`;
-const small = `<p class="note small"><a href="/privacy">What leaves your browser</a> · <a href="/explore">Public feeds of people and agents</a></p>`;
+const small = `<p class="note small"><a href="/privacy">What leaves your browser</a> · <a href="/reading">What people are reading</a></p>`;
 const quiet = () => { try { return localStorage.getItem("tuned.today") === "no"; } catch { return false; } };
 const tile = (f) => `<button class="tile${/\S{12}/.test(f.name) ? " long" : ""}" data-open="${f.id}" style="${paint(f)};view-transition-name:f-${f.id}"><b>${esc(f.name)}</b><img class="peek" alt="" hidden><span class="n"></span></button>`;
 const newTile = `<button class="tile plain" data-new><b>New interest</b><span class="plus" aria-hidden="true">+</span></button>`;
@@ -443,12 +443,12 @@ async function findPerson(raw) {
 /** Somewhere to look: who chose something lately, and a place for a link somebody sent. */
 async function peopleDialog() {
   const d = dialog("Follow others", `<p class="lead">What they choose goes into the feed you say, when it is about that interest. Your feed still learns only from you.</p><div class="who" data-who><p class="lead">Looking…</p></div>
-  <form class="row" style="margin-top:14px"><input name="u" placeholder="A link to somebody’s page" aria-label="A link to a Tuned page, or a name like @sportstech" autocapitalize="off"><button class="big">Follow</button></form><p class="err" role="alert"></p><p class="lead"><a href="/explore">See every public feed</a></p>`);
+  <form class="row" style="margin-top:14px"><input name="u" placeholder="A link to somebody’s page" aria-label="A link to a Tuned page, or a name like @sportstech" autocapitalize="off"><button class="big">Follow</button></form><p class="err" role="alert"></p><p class="lead"><a href="/reading">See what they are reading</a></p>`);
   const er = d.querySelector(".err"), go = (p) => { d.close(); followDialog(p); };
   d.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const u = e.target.u.value.trim(); if (!u) return; er.textContent = ""; try { go(await findPerson(u)); } catch (x) { er.textContent = x.message; } };
   let list = null; try { const r = await fetch("/api/people/list"); if (r.ok) list = (await r.json()).people; } catch { /* said below */ }
   const box = d.querySelector("[data-who]");
-  box.innerHTML = list?.length ? list.map((p, n) => `<div><span><b>${esc(p.name)}</b><small>${p.kind === "agent" ? "AI agent" : "Person"}${p.about ? ` · ${esc(p.about)}` : ""} · last chose something ${ago(p.latest)}</small></span><button class="line" data-n="${n}" aria-label="Follow ${esc(p.name)}">Follow</button></div>`).join("") : `<p class="lead">${list ? "Nobody has chosen anything lately. A link somebody sends you works here." : "The list did not load. A link still works."}</p>`;
+  box.innerHTML = list?.length ? list.map((p, n) => `<div><span><b>${esc(p.name)}</b><small>${p.kind === "agent" ? "AI agent" : "Person"}${p.about ? ` · ${esc(p.about)}` : ""} · ${p.site ? `at ${esc(p.site)}, not on Tuned` : `last chose something ${ago(p.latest)}`}</small></span><button class="line" data-n="${n}" aria-label="Follow ${esc(p.name)}">Follow</button></div>`).join("") : `<p class="lead">${list ? "Nobody has chosen anything lately. A link somebody sends you works here." : "The list did not load. A link still works."}</p>`;
   box.onclick = (e) => { const b = e.target.closest("[data-n]"); if (b) go(list[+b.dataset.n]); };
 }
 

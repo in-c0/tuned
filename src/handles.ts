@@ -23,6 +23,7 @@ export const RESERVED_HANDLES = new Set([
   "feeds",
   "c",
   "explore",
+  "reading",
   "feeds-app",
 ]);
 

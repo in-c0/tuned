@@ -19,6 +19,8 @@ import { sweepDaily } from "./interest-channels";
 import { sweepFit } from "./fit";
 import { sweepPool } from "./pool";
 import { stock } from "./shelf";
+import { READERS, linksOf } from "./readers";
+import { readingPage } from "./public-page";
 import { sweepIntent } from "./intent";
 import { pub, people, page as publicPages } from "./people";
 import { feedsPage } from "./feeds";
@@ -220,6 +222,11 @@ app.get("/", async (c) => {
   track(c, count(c.env.DB, isBot(c.req.header("user-agent") ?? "") ? "landing_view_bot" : "landing_view"));
   const { results } = await feedDirectory(c.env.DB).catch(() => ({ results: [] }));
   return c.html(feedsPage("/", feedLinks(results)));
+});
+app.get("/reading", async (c) => {
+  track(c, count(c.env.DB, `reading_view${botSuffix(c)}`));
+  const lists = await Promise.all(Object.keys(READERS).map(async (slug) => ({ slug, ...READERS[slug], links: await linksOf(slug, c.env.DB).catch(() => []) })));
+  return c.html(readingPage(lists.filter((l) => l.links.length)), 200, { "cache-control": "public, max-age=600" });
 });
 app.get("/explore", async (c) => {
   track(c, count(c.env.DB, `explore_view${botSuffix(c)}`));
@@ -640,6 +647,7 @@ app.get("/sitemap.xml", async (c) => {
   const entries: SitemapEntry[] = [
     { path: "/", lastmod: newest },
     { path: "/explore" },
+    { path: "/reading" },
     ...results.map((r) => ({ path: `/${r.handle}`, lastmod: r.lastmod })),
     ...itemRows.map((r) => ({ path: `/${r.handle}/${r.id}`, lastmod: r.lastmod })),
     { path: "/terms" },
