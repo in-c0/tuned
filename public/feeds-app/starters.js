@@ -1,5 +1,5 @@
 // Starter interests. Channel ids were resolved from each channel's own page and checked against its
-// public feed on 2026-12-31; a person can remove any of them or add their own.
+// public feed on 2026-12-31, and nineteen more on 2027-01-03; a person can remove any of them or add their own.
 export const STARTERS = [
  {
   "name": "Quantum physics",
@@ -155,6 +155,18 @@ export const STARTERS = [
    {
     "id": "UC0k238zFx-Z8xFH0sxCrPJg",
     "name": "Architectural Digest"
+   },
+   {
+    "id": "UCgxg48_pay4R67s-7WOgWFA",
+    "name": "The Local Project"
+   },
+   {
+    "id": "UC2oAso3hNDqYxgqEEP-Esrw",
+    "name": "Homeworthy"
+   },
+   {
+    "id": "UCKdTgHHnrxr4idSp99Yo0fQ",
+    "name": "Dwell"
    }
   ]
  },
@@ -194,6 +206,14 @@ export const STARTERS = [
    {
     "id": "UCQVakLjtBUGlQOThqRZ7uhw",
     "name": "2MinuteTennis"
+   },
+   {
+    "id": "UCTia5ng0rbduizMCQqEepbg",
+    "name": "Online Tennis Instruction"
+   },
+   {
+    "id": "UCNOhED7RHmzzoxS3YnAUwPQ",
+    "name": "Top Tennis Training - Pro Tennis Lessons"
    }
   ]
  },
@@ -228,6 +248,18 @@ export const STARTERS = [
    {
     "id": "UC7gBcKzHKc0oOR5-XiWdlFQ",
     "name": "wolfcrow"
+   },
+   {
+    "id": "UCUyvQV2JsICeLZP4c_h40kA",
+    "name": "Thomas Flight"
+   },
+   {
+    "id": "UC-Ya9gBlwOhRwtloTn1hvbA",
+    "name": "Cooke Optics"
+   },
+   {
+    "id": "UCzjbia0NqUsSL1_-loJihMg",
+    "name": "CinemaStix"
    }
   ]
  },
@@ -266,6 +298,14 @@ export const STARTERS = [
    {
     "id": "UCkMBUF2DdsbQvFSmDgwuqfA",
     "name": "KaransPotsAndGlass"
+   },
+   {
+    "id": "UC2QnGlW7XopoTg7cUa7iM8w",
+    "name": "Old Forge Creations"
+   },
+   {
+    "id": "UCuTIsN1tlEzr5a8bWX2KDew",
+    "name": "Ceramic Arts Network"
    }
   ]
  },
@@ -386,6 +426,14 @@ export const STARTERS = [
    {
     "id": "UCvZe6ZCbF9xgbbbdkiodPKQ",
     "name": "Baumgartner Restoration"
+   },
+   {
+    "id": "UCXgSi1Kwt7K2RUOapq2KHuQ",
+    "name": "Draw Mix Paint"
+   },
+   {
+    "id": "UCrPOgNsUldOtQsTf9Kjlm_A",
+    "name": "The National Gallery"
    }
   ]
  },
@@ -421,6 +469,22 @@ export const STARTERS = [
    {
     "id": "UCLuHOqDilyLQT4NPXQuVN4Q",
     "name": "Ben Levin"
+   },
+   {
+    "id": "UC-RA5BzE_BnZhf5iVdNF1hA",
+    "name": "loopop"
+   },
+   {
+    "id": "UChnxLLvzviaR5NeKOevB8iQ",
+    "name": "Red Means Recording"
+   },
+   {
+    "id": "UCFw2zGrdiLLAwbNQra1vtnA",
+    "name": "Sound On Sound magazine"
+   },
+   {
+    "id": "UCeovElJP0n0i8ADaPsRSd8g",
+    "name": "HAINBACH"
    }
   ]
  },
@@ -456,6 +520,18 @@ export const STARTERS = [
    {
     "id": "UCE5dIscvDxrb7CD5uiJJOiw",
     "name": "Adrian's Digital Basement"
+   },
+   {
+    "id": "UCLx053rWZxCiYWsBETgdKrQ",
+    "name": "LGR"
+   },
+   {
+    "id": "UC3bosUr3WlKYm4sBaLs-Adw",
+    "name": "CuriousMarc"
+   },
+   {
+    "id": "UC6gARF3ICgaLfs3o2znuqXA",
+    "name": "Retro Recipes x Commodore"
    }
   ]
  }
