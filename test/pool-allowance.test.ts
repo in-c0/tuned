@@ -57,8 +57,9 @@ it("stocks channels chosen by hand, each once, and stops when the day is no long
   await DB.prepare("DELETE FROM youtube_units").run();
   expect(CATALOG_IDS.length).toBeGreaterThan(1000);
   expect(CATALOG_IDS.every((id) => /^UC[\w-]{22}$/.test(id))).toBe(true);
-  expect(await stock(DB, "k", 3)).toBe(3);
-  expect(await stock(DB, "k", 3)).toBe(3);
+  expect(await stock(DB, "k", 3, new Date("2027-01-02T17:00:00Z"))).toBe(3);
+  expect(await stock(DB, "k", 3, new Date("2027-01-02T17:00:00Z"))).toBe(3);
   await spend(DB, 2600, 9400);
-  expect(await stock(DB, "k", 3)).toBe(0);
+  expect(await stock(DB, "k", 3, new Date("2027-01-02T17:00:00Z"))).toBe(0);
+  expect(await stock(DB, "k", 3, new Date("2027-01-03T04:00:00Z"))).toBe(3); // the evening uses what is left
 });
