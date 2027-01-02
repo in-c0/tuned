@@ -31,6 +31,10 @@ address nor its exact words were found. What made that workaround good, in ChatG
 | 17 | "method developers only" was read as "without method developers only"; over 200 characters are cut in silence | desktop stranger | the reading prompt; the input limit | both sentences read right | open |
 | 18 | The public side looked abandoned | four of five public feeds silent since summer, another design | nobody kept them; a new network cannot fill itself | living, real, credited selections a visitor can follow | built: /reading, eleven link blogs followed where they are, titles and addresses only, said to be not on Tuned |
 | 19 | A manner or a language slips | bench-2 losses: "quiet", "to fall asleep"; one Portuguese and one English video in a Spanish list | titles seldom state a manner; the reader is not told to weigh the language | both lists read right by fresh judges | open |
+| 20 | A channel's name was sent out as a search | desktop stranger, second round: "My ML channel" went to Tuned, Apple and OpenAlex while the privacy page said it stays | a new feed for a channel was named and searched by it | the name is in no request | built, checked by reading every request |
+| 21 | One "Not here" taught three unrelated words | both strangers, both rounds | every word of a removed title was held against others | a word counts after two different removals | built |
+| 22 | A right subject without the point of the sentence was called a fit | both strangers, second round | the digit weighed quality, not the particular | the claim appears only where the particular is there | built, 6.8 to 6.2 in a blind reading |
+| 23 | A grown direction put a steam locomotive second | phone stranger, second round | a short direction is read as a plain interest, without the sentence it grew from | the first new item is on the direction | open |
 
 Updates 2027-01-02, evening: 11 the same kind of sentence that failed with no allowance now gives 10 of 10 (three sentences, read by the builder); 15 about 8.4 s instead of 17 to 20;
 fair comparison with a skilled search won 6.5 to 4.8 (bench-2.md).
