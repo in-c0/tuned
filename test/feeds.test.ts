@@ -10,6 +10,7 @@ import worker from "../src/index";
 import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
+import { LIGHT, nearest } from "../src/light";
 import { inOrder, plainRead } from "../src/standard";
 import { AT_ONCE, letters, likely, question, withFit } from "../src/fit";
 import { nameOf } from "../src/people";
@@ -229,6 +230,15 @@ describe("when there is no model time left", () => {
   it("puts the wish first, lets a maker's other titles speak, drops the unrelated and the ruled out, and no maker fills it", () => {
     const l = inOrder(plainRead("hand plane woodworking, no power tools"), [item("x", "Cat video", { by: "C" }), item("p", "Power tools for woodworking", { by: "P" }), item("e", "Episode 12", { by: "W" }), ...Array.from({ length: 9 }, (_, n) => item(`w${n}`, `Hand plane woodworking ${n}`, { by: "W" })), item("o", "Sharpening a hand plane", { by: "O" })] as any[], 50);
     expect(l.filter((i) => i.by === "W")).toHaveLength(5); expect(l.map((i) => i.id)).toContain("o"); expect(l.map((i) => i.id)).not.toContain("x"); expect(l.map((i) => i.id)).not.toContain("p");
+  });
+  it("lets two small models put it in order, goes on with one, and falls back to words with none", async () => {
+    const l = [item("far", "Silent 703 terminal", { by: "A" }), item("near", "A clock taken apart without a word", { by: "B" }), item("out", "Clock repair with music", { by: "C" })] as any[], score: any = { [LIGHT[0]]: [0.001, 0.98, 0.99], [LIGHT[1]]: [0.3, 0.7, 0.6] };
+    const ai = (broken: string[]) => ({ run: async (m: string, o: any) => { expect(o.query).toBe("silent clock repair"); expect(o.contexts).toHaveLength(3); if (broken.includes(m)) throw new Error("gone"); return { response: score[m].map((s: number, id: number) => ({ id, score: s })).reverse() }; } });
+    const r = (await nearest("silent clock repair", "music", l, ai([]), 60))!; expect(r.map((i) => i.id)).toEqual(["near", "out", "far"]); expect(r.map((i) => i.near)).toEqual([10, 5, 0]); expect(r.every((i: any) => i.fit === undefined)).toBe(true);
+    expect((await nearest("silent clock repair", "music", l, ai([LIGHT[0]]), 60))![0].id).toBe("near"); expect(await nearest("silent clock repair", "", l, ai(LIGHT), 60)).toBeNull(); expect(await nearest("x", "", l, undefined, 60)).toBeNull();
+    expect(await nearest("silent clock repair", "", l, { run: async () => ({ response: [{ id: 0, score: 1 }] }) }, 60)).toBeNull();
+    const f = cleanFeed({ id: "feeda1", name: "Silent", query: "silent clock repair" })!, top = rank(f, r, NOW)[0]; expect(top.item.id).toBe("near"); expect(top.why.join()).not.toContain("fits what you asked for");
+    expect((await nearest("silent clock repair", "", Array.from({ length: 9 }, (_, n) => item(`m${n}`, `t${n}`, { by: "M" })) as any[], { run: async (_: string, o: any) => ({ response: o.contexts.map((_: any, id: number) => ({ id, score: id })) }) }, 60, 4))!).toHaveLength(4);
   });
   it("still answers a new sentence, and answers it properly once there is a model again", async () => {
     const q = "slow kiln firing by potters, no factories", real = globalThis.fetch, asked: string[] = [];

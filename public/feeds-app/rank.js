@@ -141,6 +141,8 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
     [item.path ? 0.4 : 0, item.path ? item.begin ? `${item.path} is one of the things this feed began with` : item.grew ? `you stayed with things like it (${item.path})` : `it is about ${item.path}, which you added` : ""],
     // For a sentence every item also has how much somebody who wrote it would get from it.
     [Number.isFinite(item.worth) ? (item.worth - 5) * 0.4 : 0, ""],
+    // Not read, but put in order by small models when there was no time to read.
+    [item.fit === undefined && Number.isFinite(item.near) ? (item.near - 5) * 0.8 : 0, ""],
     // Search results mention the words by definition, so for them it says little.
     [hit * (1.4 + 1.6 * (1 - d.odd / 100)) * (item.kind === "video" ? 1 : 0.45), hit > 0.6 && !meant && (item.fit === 2 || item.fit === undefined) ? `it is about ${feed.name}` : ""],
     [chosen ? 0.9 : 0, ""],

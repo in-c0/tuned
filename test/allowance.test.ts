@@ -1,6 +1,6 @@
 import { env as raw } from "cloudflare:test";
 import { beforeEach, expect, test } from "vitest";
-import { SHARE, price, withinShare } from "../src/allowance";
+import { KEPT, SHARE, price, withinShare } from "../src/allowance";
 import { MODEL } from "../src/interest-channels";
 
 const env = raw as unknown as { DB: D1Database };
@@ -22,3 +22,9 @@ test("a new day starts again, and nothing runs before the share began", async ()
   const before = world(undefined, new Date("2027-01-02T13:00:00Z")); await expect(before.e.AI.run(MODEL, ask)).rejects.toThrow(); expect(before.w.calls).toBe(0);
 });
 test("a model without a price here counts as an expensive one", () => { expect(price("@cf/new/thing", 1000, 1000)).toBeGreaterThan(price(MODEL, 1000, 1000)); });
+test("the last of the share is for the small models, which count the question once for every text", async () => {
+  const light = "@cf/baai/bge-reranker-base", o = { query: "q".repeat(200), contexts: Array.from({ length: 75 }, () => ({ text: "t".repeat(200) })) }, { w, e } = world();
+  await Promise.allSettled(Array.from({ length: 200 }, () => e.AI.run(MODEL, ask))); expect(await spent()).toBeLessThanOrEqual(SHARE - KEPT); const before = await spent(), calls = w.calls;
+  await e.AI.run(light, o); expect(w.calls).toBe(calls + 1); const one = (await spent()) - before; expect(one).toBeGreaterThanOrEqual(price(light, 75 * 200, 0)); expect(one).toBeLessThan(15);
+  await expect(e.AI.run(MODEL, ask)).rejects.toThrow("used up"); await Promise.allSettled(Array.from({ length: 400 }, () => e.AI.run(light, o))); expect(await spent()).toBeLessThanOrEqual(SHARE);
+});
