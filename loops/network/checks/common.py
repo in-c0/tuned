@@ -135,7 +135,7 @@ def pick_starter(page, name):
 
 
 def type_interest(page, name):
-    box = page.locator("input[name=n]:visible").first
+    box = page.locator("[name=n]:visible").first
     need(box.count(), "the first screen has no box where a person can type their own interest")
     box.fill(name)
     box.press("Enter")
@@ -156,9 +156,15 @@ def start(page, starters=(), typed=()):
     first_visit(page)
     for n in starters:
         pick_starter(page, n)
-    for n in typed:
+    for n in typed[:1]:
         type_interest(page, n)
-    go(page, [*starters, *typed])
+    # Whoever writes an interest and presses Enter has it at once. Only chosen starters wait for the button.
+    if starters and not all(feed(page, n) for n in [*starters, *typed[:1]]):
+        go(page, [*starters, *typed[:1]])
+    for n in typed[:1]:
+        need(wait_until(lambda: feed(page, n), 8, page=page), f"typing {n} and pressing Enter made no feed")
+    for n in typed[1:]:
+        add_from_wall(page, n)
 
 
 def home(page):
