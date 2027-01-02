@@ -203,7 +203,7 @@ function welcome() {
   <h1 class="tag" tabindex="-1">Your interests. Your algorithms.</h1>
   <form class="ask" id="ask1"><div class="tabs" role="group" aria-label="Examples">${DEMOS.map((d, n) => `<button type="button" data-demo="${n}">${esc(d.name)}</button>`).join("")}<button type="button" data-own>Yours</button></div>
   <label><span>Show me</span><textarea name="n" rows="1" maxlength="200" autocomplete="off" autocapitalize="off" enterkeyhint="go" spellcheck="false" placeholder="what you are curious about, in your own words" aria-label="What should this feed bring you?"></textarea></label>
-  <div class="go1"><button class="big">Make this feed</button><p>Only you teach it. Free, no account.</p></div>
+  <div class="go1"><button class="big">Make this feed</button><p>No feed ever learns from another. Free, no account.</p></div>
   <p class="ways"><button type="button" class="inl" data-tube>I already keep several YouTube channels</button><button type="button" class="inl" data-empty>Start with nothing, and let it learn from what I watch</button></p></form>
   <section class="mine" id="mine" hidden></section>
   <section class="demo" id="demo" aria-label="What that sentence brings"></section>
