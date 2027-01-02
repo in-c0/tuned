@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { withinShare } from "./allowance";
 import { resolveLink } from "./meta";
 import { publicPage, itemPage, studioPage, feedLinks, landingPage, rssFeed, sharePage, setupPage, notFoundPage, BRAND, CATEGORIES, type Creator, type Item, type LandingFeed, type ShareState, type FeedViewer } from "./pages";
 import { termsPage, privacyPage } from "./legal";
@@ -2075,9 +2076,9 @@ export async function runIngestion(env: Bindings, sync = syncConnection): Promis
 }
 
 export default {
-  fetch: app.fetch,
+  fetch: (req: Request, env: Bindings | {}, ctx?: ExecutionContext) => app.fetch(req, withinShare(env as Bindings), ctx),
   // every 30 min: pull new plays for every connection into each member's queue
   async scheduled(_event: ScheduledController, env: Bindings, ctx: ExecutionContext) {
-    ctx.waitUntil(runIngestion(env));
+    ctx.waitUntil(runIngestion(withinShare(env)));
   },
 };
