@@ -638,7 +638,7 @@ function tubeDialog() {
   const body = d.querySelector("[data-body]");
   const owners = (c) => state.feeds.filter((f) => f.yt && (c.key ? f.yt.key === c.key : !f.yt.key && same(f.yt.name, c.name)));
   const row = (c, i, lost) => `<li class="chan" data-i="${i}">${c.photo ? `<img src="${esc(c.photo)}" alt="" referrerpolicy="no-referrer">` : `<i aria-hidden="true"></i>`}<div><b>${esc(c.name)}</b><small>${esc([c.handle, lost ? "Not signed in here" : c.active ? "On now" : ""].filter(Boolean).join(" · "))}</small></div><button class="line" data-go>Open ↗</button>
-    <div class="chips">${owners(c).map((f) => `<button class="chip" data-unbind="${f.id}" style="${paint(f)}" aria-pressed="true" aria-label="Take ${esc(c.name)} away from ${esc(f.name)}">${esc(f.name)} <span aria-hidden="true">×</span></button>`).join("")}<select data-bind aria-label="Feed for ${esc(c.name)}"><option value="">${owners(c).length ? "Also for…" : "Which interest is it for?"}</option><option value="new">New feed: ${esc(c.name)}</option>${state.feeds.filter((f) => !owners(c).includes(f)).map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select></div></li>`;
+    <div class="chips">${owners(c).map((f) => `<button class="chip" data-unbind="${f.id}" style="${paint(f)}" aria-pressed="true" aria-label="Take ${esc(c.name)} away from ${esc(f.name)}">${esc(f.name)} <span aria-hidden="true">×</span></button>`).join("")}<select data-bind aria-label="Feed for ${esc(c.name)}"><option value="">${owners(c).length ? "Also for…" : "Which interest is it for?"}</option><option value="new">A new feed…</option>${state.feeds.filter((f) => !owners(c).includes(f)).map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select></div></li>`;
   let rows = [];
   d.redraw = () => {
     const t = tube.youtube(), groups = new Map(); rows = [];
@@ -659,7 +659,13 @@ function tubeDialog() {
   };
   d.redraw();
   const pick = (e) => rows[+e.target.closest("[data-i]")?.dataset.i];
-  const give = (c, v) => { const yt = { key: c.key, name: c.name, handle: c.handle || "" }; if (v === "new") { const old = state.feeds.find((f) => same(f.name, c.name) && !f.yt), f = old || make(c.name); if (!old && state.feeds.some((x) => same(x.name, f.name))) f.name = `${f.name.slice(0, 40)} ${c.handle || state.feeds.length}`.slice(0, 60); if (!old) store.add(f); warnIfBlocked(); bind(f, yt); } else if (byId(v)) bind(byId(v), yt); reached("channel_bound"); d.redraw(); };
+  /** What a channel is called stays here: "My stuff" finds nothing, and its name was never meant for anybody else. Only what it is for is looked up. */
+  const askFor = (c) => {
+    body.innerHTML = `<form class="for" data-for><label><b>What is ${esc(c.name)} for?</b><input name="about" maxlength="200" required autofocus placeholder="Quantum physics, no pop science" autocomplete="off"></label><p class="lead">These words are sent to find things for the feed. The channel’s name is not.</p><div class="row"><button class="big">Make the feed</button><button type="button" class="line" data-back>Back</button></div></form>`;
+    const fo = body.querySelector("form"); fo.about.focus(); fo.querySelector("[data-back]").onclick = (e) => { e.stopPropagation(); d.redraw(); };
+    fo.onsubmit = (e) => { e.preventDefault(); e.stopPropagation(); const q = fo.about.value.trim(); if (!q) return; const old = state.feeds.find((f) => !f.yt && (same(f.name, q) || same(f.query, q))), f = old || make(q); if (!old) store.add(f); warnIfBlocked(); bind(f, { key: c.key, name: c.name, handle: c.handle || "" }); reached("channel_bound"); d.redraw(); };
+  };
+  const give = (c, v) => { const yt = { key: c.key, name: c.name, handle: c.handle || "" }; if (v === "new") return askFor(c); if (byId(v)) bind(byId(v), yt); reached("channel_bound"); d.redraw(); };
   d.addEventListener("change", (e) => { if ("bind" in e.target.dataset && e.target.value) { const i = e.target.closest("[data-i]").dataset.i; give(pick(e), e.target.value); body.querySelector(`[data-i="${i}"] select`)?.focus(); } });
   d.addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return;
     if ("go" in b.dataset) tube.openAs(pick(e), "/");

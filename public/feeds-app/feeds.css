@@ -124,3 +124,4 @@ a.big{display:inline-flex;align-items:center;text-decoration:none}.steps{margin:
 .note.small{margin-top:34px;font-size:14.5px}
 .today{margin:6px 0 26px}.today h2{font-size:19px;letter-spacing:-.02em;margin:0 0 12px}.today .mini{width:min(56vw,230px)}.today .mini i{font-style:normal;font-size:13px;font-weight:700;justify-self:start;padding:3px 10px;border-radius:12px;background:var(--c);color:var(--on)}.today .mini.skel{height:206px;background:var(--rule)}
 .today h2 .inl{font-size:14px;font-weight:500;float:right;margin-top:3px}
+.demo+.note{margin-top:22px}.for label{display:grid;gap:12px;font-size:19px}.for input{height:58px;padding:0 20px;border-radius:29px;border:2px solid var(--ink);background:var(--card);font:inherit;font-size:17px;min-width:0;color:inherit}

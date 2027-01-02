@@ -71,14 +71,15 @@ export function forget(feed, of, key, at = Date.now()) {
 }
 /** What a feed knows is nothing but its lessons, in order. */
 export function taught(lessons) {
-  const terms = {}, by = {}; let basics = 0;
+  const terms = {}, by = {}, once = new Map(); let basics = 0;
   const add = (o, k, d) => { const v = clamp((o[k] || 0) + d, -3, 3); if (Math.abs(v) < 0.05) delete o[k]; else o[k] = +v.toFixed(2); };
   for (const l of lessons) {
     if (l.x) continue;
     if (l.n) { basics = Math.min(3, basics + 1); continue; }
     if (l.f === "basics") { basics = 0; continue; }
-    if (l.set) { Object.assign(terms, l.set.terms); Object.assign(by, l.set.by); } else if (l.f) delete (l.f === "by" ? by : terms)[l.w[0]];
-    else { for (const t of l.w) add(terms, t, l.d * 0.6); if (l.b) add(by, l.b, l.d * 0.7); }
+    if (l.set) { Object.assign(terms, l.set.terms); Object.assign(by, l.set.by); } else if (l.f) { delete (l.f === "by" ? by : terms)[l.w[0]]; if (l.f !== "by") once.delete(l.w[0]); }
+    // One thing turned down says "not this" and not why. A word counts against others when it was in two of them; then it counts for both.
+    else { for (const t of l.w) { if (l.d < 0 && !(terms[t] < 0) && (once.get(t) ?? l.k.split("|")[0]) === l.k.split("|")[0]) once.set(t, l.k.split("|")[0]); else add(terms, t, l.d * (l.d < 0 && !(terms[t] < 0) ? 1.2 : 0.6)); } if (l.b) add(by, l.b, l.d * 0.7); }
   }
   return { terms, by, basics };
 }
