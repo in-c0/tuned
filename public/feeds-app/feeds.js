@@ -57,15 +57,17 @@ function make(name, taken) {
   const s = STARTERS.find((x) => same(x.name, name));
   const said = name.trim(), known = TOPICS.find((t) => same(t, said)) || said.replace(/^\p{Ll}/u, (c) => c.toUpperCase());
   const base = s || { name: known, color: nextColor(taken), query: said, dials: { credible: 50, fresh: 60, hard: 50, odd: 30, fun: 50 }, src: ["youtube", "podcasts"], channels: [] };
-  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 200), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, paths: [], grown: 0, people: [], auto: watchRule() === "all" ? 1 : 0, pub: null, yt: null, liked: [], sent: [], log: [], made: Date.now(), last: 0 };
+  return { id: uid(), name: base.name.slice(0, 60), color: (taken || state.feeds).some((f) => f.color === base.color) ? nextColor(taken) : base.color, query: base.query.slice(0, 200), more: "", less: "", dials: { ...base.dials }, src: [...base.src], channels: base.channels.map((c) => ({ ...c })), profile: blank(), lessons: [], set: {}, paths: [], told: [], grown: 0, people: [], auto: watchRule() === "all" ? 1 : 0, pub: null, yt: null, liked: [], sent: [], log: [], made: Date.now(), last: 0 };
 }
 
 // ---------- discovery ----------
 const cache = new Map();
 /** What a feed took from watching, as long as it has not been taken back. Who to hear more from, which beginnings caught on: all of it is read from here, so nothing stays behind. */
 const kept = (f) => f.lessons.filter((l) => l.a && !l.x);
-const heard = (f) => (f.open ? kept(f).flatMap((l) => (l.c ? [l.c] : [])).filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i && !f.channels.some((x) => x.id === c.id)).slice(-8) : []);
-const caught = (f, p) => kept(f).some((l) => l.p === p.label);
+/** Those whose maker was not forgotten by name since. */
+const minded = (f) => kept(f).filter((l) => !f.lessons.some((x) => x.f === "by" && !x.x && x.w[0] === l.b && x.at >= l.at));
+const heard = (f) => (f.open ? minded(f).flatMap((l) => (l.c ? [l.c] : [])).filter((c, i, all) => all.findIndex((x) => x.id === c.id) === i && !f.channels.some((x) => x.id === c.id)).slice(-8) : []);
+const caught = (f, p) => minded(f).some((l) => l.p === p.label);
 const sig = (f) => JSON.stringify([f.query, [...f.channels, ...heard(f)].map((c) => c.id), f.src, f.people.map((p) => p.ref), f.paths.map((p) => p.q)]);
 /** An interest nobody prepared has no channels yet. Ask once, keep the answer in the feed, where its owner can change it. */
 const unsure = new Set(), nearly = new Map();
@@ -388,7 +390,7 @@ function card({ item: i, why }) {
 const keptHere = (f) => f.liked.filter((l) => isLiked(f, l.item.id)).map((l) => l.item.title);
 /** Offered after three things kept since it was last offered. A feed with four directions is two feeds. */
 const couldGrow = (f) => !f.temp && kind === "all" && f.paths.length < 4 && keptHere(f).length >= (f.grown || 0) + 3;
-const growCard = (f) => `<div class="grow"><p><b>You kept ${keptHere(f).length} things here.</b> This feed can follow where they lead.</p><div class="row"><button class="big" data-grow>See where</button><button class="line" data-grow-no>Not now</button></div><p class="lead">Sends the titles you kept to our server, once, to ask. They are not stored.</p></div>`;
+const growCard = (f) => `<div class="grow"><p><b>You kept ${keptHere(f).length} things here.</b> This feed can follow where they lead.</p><div class="row"><button class="big" data-grow>See where</button><button class="line" data-grow-no>Not now</button></div><p class="lead">Sends what this feed is for, where it already looks and the titles you kept to our server, once, to ask. They are not stored.</p></div>`;
 async function growDialog(f) {
   const d = dialog(`Where ${f.name} could go`, `<p class="lead">From what you kept here. Each one you add is looked for as well, in this feed only.</p><div class="who" data-next><p class="lead">Thinking…</p></div>`, paint(f)), box = d.querySelector("[data-next]");
   const settle = () => edit(f, () => { f.grown = keptHere(f).length; }, true);
@@ -513,25 +515,27 @@ addEventListener("message", (e) => {
   if (Number.isFinite(i.currentTime)) { const d = i.currentTime - w.at; if (d > 0 && d < 3) for (let t = Math.floor(w.at); t < i.currentTime; t++) w.secs.add(t); w.at = i.currentTime; }
   if (!w.done && w.len > 0 && w.secs.size >= Math.min(w.len / 2, 600)) { w.done = true; stayed(w); }
 });
-let askedNow = false;
-const AWAY = "Their titles go to our server, once, to find more like them, and are not kept there.";
+const askedNow = new Set();
+const AWAY = "The titles of what you watched here go to our server to find more like them, and are not kept there.";
 function stayed(w) {
   const f = byId(w.f); if (!f || w.off) return;
   if (f.auto === 1) return takeIn(w, f);
-  // Asked when there is something to learn from and never before, once a visit. No is for good.
-  if (f.auto || askedNow || watchRule() === "no") return; askedNow = true;
-  learning(w, `You stayed with this. Should ${f.open ? esc(f.name) : "your feeds"} learn from what you watch? ${f.open ? AWAY : "Each one only from what you watch in it."} You can take it back.`, `<span class="row wrapped">${f.open ? "" : `<button class="line" data-w="all">Yes, in every feed</button>`}<button class="line" data-w="here">${f.open ? "Yes" : `Only in ${esc(f.name)}`}</button><button class="line" data-w="no">No</button></span>`);
+  // Asked when there is something to learn from and never before, once a visit for a feed. No is for good.
+  if (f.auto || askedNow.has(f.id) || watchRule() === "no") return; askedNow.add(f.id);
+  learning(w, `You stayed with this. Should ${f.open ? esc(f.name) : "your feeds"} learn from what you watch? ${f.open ? AWAY : "Each one only from what you watch in it, new ones too."} You can take it back.`, `<span class="row wrapped">${f.open ? "" : `<button class="line" data-w="all">Yes, in every feed</button>`}<button class="line" data-w="here">${f.open ? "Yes" : `Only in ${esc(f.name)}`}</button><button class="line" data-w="no">No</button></span>`);
 }
 /** Lessons are taken back by being marked, and a mark always wins between two devices. So what is wanted again is taught again. */
 const relive = (f, ls) => { const at = Date.now(); f.lessons = [...f.lessons, ...ls.map((l, n) => { const { x, ...y } = l; return { ...y, k: `${l.k.slice(0, l.k.lastIndexOf("|"))}|${at + n}` }; })]; relearn(f); };
 /** Directions that came from nothing but videos since taken back go with them. */
 const prune = (f) => { const ids = new Set(kept(f).map((l) => l.k.split("|")[0])); f.paths = f.paths.filter((p) => !p.grew || (p.of || []).some((id) => ids.has(id))); if (f.open && !f.paths.length) f.paths = seeds(5); };
+/** Put back what one action took out, and leave alone what has come since. */
+const regain = (f, was) => { const gone = was.filter((p) => !f.paths.some((x) => x.q === p.q)); f.paths = [...f.paths.filter((p) => !p.seed || f.paths.length + gone.length <= 7 || caught(f, p)), ...gone].slice(0, 7); };
 const refresh = (f, from) => { if (current !== f) return; const s = app.querySelector(".status"); if (s && f.open) s.innerHTML = grownInto(f); load(f).then((d) => { if (current === f && data) { data = d; draw(from); } }).catch(() => {}); };
 function answer(w, what) {
   const f = byId(w.f); if (!f) return gone();
   if (what === "off") { w.off = true; learning(w, `${esc(f.name)} takes nothing from this one.`); }
   else if (what === "forget") { edit(f, () => { unlearn(f, w.item, 1, true); prune(f); }); learning(w, "Forgotten."); refresh(f, place(w.a) + 1); }
-  else if (what === "no") { watchRule("no"); learning(w, "Then watching changes nothing. It can be turned on for one feed in Algorithm."); }
+  else if (what === "no") { if (f.open) edit(f, () => { f.auto = -1; }); else watchRule("no"); learning(w, `Then ${esc(f.name)} learns nothing from it.${f.open ? "" : " You will not be asked again."} Algorithm has a switch for each feed.`); }
   else {
     // A feed without a subject sends titles out, which was not what this question was about. It asks for itself.
     if (what === "all") { watchRule("all"); for (const x of state.feeds) if (!x.auto && !x.open) edit(x, () => { x.auto = 1; }, true); } else edit(f, () => { f.auto = 1; });
@@ -560,21 +564,23 @@ const grownInto = (f) => { const g = f.paths.filter((p) => p.grew || caught(f, p
 /** After every third thing somebody stayed with, it looks where those three lead. Each title is sent once, whatever comes back, and nothing else with it. */
 let asking = false;
 async function becomes(f) {
-  const fresh = kept(f).filter((l) => l.i && !l.s); if (asking || !f.open || f.auto !== 1 || fresh.length < 3) return; asking = true;
-  const keys = new Set(fresh.map((l) => l.k)), of = fresh.map((l) => l.k.split("|")[0]);
+  const unsent = () => kept(f).filter((l) => l.i && !f.told.includes(l.k.split("|")[0])); if (asking || !f.open || f.auto !== 1 || unsent().length < 3) return; asking = true;
   try {
-    if (!edit(f, () => { f.lessons = f.lessons.map((l) => (keys.has(l.k) ? { ...l, s: 1 } : l)); }, true)) return;
-    const r = await fetch("/api/discover/next", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q: "", kept: fresh.slice(-12).map((l) => l.i) }) }); if (!r.ok) return;
-    const next = (await r.json()).next; let got = [], before = [];
+    await store.sync().catch(() => {});
+    const fresh = unsent().slice(-12); if (!f.open || f.auto !== 1 || fresh.length < 3) return;
+    const keys = new Set(fresh.map((l) => l.k)), of = fresh.map((l) => l.k.split("|")[0]);
+    if (!edit(f, () => { f.told = [...f.told, ...of].slice(-400); }, true)) return;
+    const r = await fetch("/api/discover/next", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ q: "", kept: fresh.map((l) => l.i) }) }); if (!r.ok) return;
+    const next = (await r.json()).next; let got = [], out = [];
     // Meanwhile it may have been switched off, given a subject, or told to forget what this came from.
     const ok = edit(f, () => {
       if (!f.open || f.auto !== 1 || kept(f).filter((l) => keys.has(l.k)).length < 3) return;
-      got = next.filter((n) => !f.paths.some((p) => p.q === n.wish || same(p.label, n.label))).slice(0, 2); before = f.paths; if (!got.length) return;
-      const keep = [...before]; for (const _ of got) { let i = keep.findIndex((p) => p.seed && !caught(f, p)); if (i < 0 && keep.length > 5) i = keep.length - 1; if (i >= 0) keep.splice(i, 1); }
+      got = next.filter((n) => !f.paths.some((p) => p.q === n.wish || same(p.label, n.label))).slice(0, 2); if (!got.length) return;
+      const keep = [...f.paths]; for (const _ of got) { let i = keep.findIndex((p) => p.seed && !caught(f, p)); if (i < 0 && keep.length > 5) i = keep.length - 1; if (i >= 0) out.push(...keep.splice(i, 1)); }
       f.paths = [...got.map((n) => ({ q: n.wish, label: n.label, grew: 1, of })), ...keep];
     });
     if (!ok || !got.length) return;
-    toast(`${f.name} now also looks for ${got.map((n) => n.label).join(" and ")}`, () => { edit(f, () => { f.paths = before; }); refresh(f, playing ? place(playing) + 1 : 0); });
+    toast(`${f.name} now also looks for ${got.map((n) => n.label).join(" and ")}`, () => { edit(f, () => { const mine = new Set(got.map((n) => n.wish)); f.paths = f.paths.filter((p) => !mine.has(p.q)); regain(f, out); }); refresh(f, playing ? place(playing) + 1 : 0); });
     // Found while the video goes on, so that it is there when it ends.
     refresh(f, playing ? place(playing) + 1 : 0);
   } catch { /* three more, another time */ } finally { asking = false; }
@@ -607,11 +613,11 @@ function restoreCard(f, item, at) {
 }
 function putAside(a, item, did, delta) {
   const f = current;
-  let basic = false; const had = kept(f).filter((l) => l.k.startsWith(`${item.id}|`)), was = f.log.find((l) => l.item.id === item.id), paths = f.paths;
-  if (!edit(f, () => { if (delta < 0) { unlearn(f, item, 1, true); prune(f); } if (delta) learn(f, item, delta); else basic = knew(f, item); f.profile.done[item.id] = Date.now(); note(f, item, did); })) return gone();
+  let basic = false; const had = kept(f).filter((l) => l.k.startsWith(`${item.id}|`)), was = f.log.find((l) => l.item.id === item.id); let lost = [];
+  if (!edit(f, () => { if (delta < 0) { unlearn(f, item, 1, true); const all = f.paths; prune(f); lost = all.filter((p) => !f.paths.includes(p)); } if (delta) learn(f, item, delta); else basic = knew(f, item); f.profile.done[item.id] = Date.now(); note(f, item, did); })) return gone();
   const at = takeAway(a, "gone"); if (delta < 0) passOver(f, item);
   if (delta || basic) reached("steered");
-  toast(delta ? `${f.name} shows less like it` : basic ? "Noted. Fewer beginner pieces here" : "Put under Seen", () => { edit(f, () => { putBack(f, item, delta); if (delta < 0 && had.length) relive(f, had); if (was) f.log = [{ ...was, at: Date.now() + 1 }, ...f.log]; f.paths = paths; }); restoreCard(f, item, at); });
+  toast(delta ? `${f.name} shows less like it` : basic ? "Noted. Fewer beginner pieces here" : "Put under Seen", () => { edit(f, () => { putBack(f, item, delta); if (delta < 0 && had.length) relive(f, had); if (was) f.log = [{ ...was, at: Date.now() + 1 }, ...f.log]; regain(f, lost); }); restoreCard(f, item, at); });
 }
 const gone = () => { toast("That feed was deleted in another tab."); location.hash = ""; };
 
@@ -697,9 +703,9 @@ function algoDialog(f) {
   <label class="field">More of these words<input data-f="more" maxlength="200" value="${esc(f.more)}" placeholder="beginner, interview"></label>
     <label class="field">Name<input data-f="name" maxlength="60" value="${esc(f.name)}"></label></div>
   <div class="sec"><h4>What you taught it</h4>${learned ? `<p class="lead">Tap one to make this feed forget it.</p><div class="chips">${learned}</div>` : `<p class="lead">Nothing yet. More, Not here and Send to teach it. So does Known, on a beginner piece.</p>`}</div>
-  ${f.lessons.some((l) => !l.x) ? `<button class="line" data-a="reset">Forget all it learned</button>` : ""}<div class="sec"><h4>Share how it chooses</h4><p class="lead">A link gives somebody their own copy of these dials, words, sources and channels. What you watched and taught it stays with you${f.open ? ", but the subjects it grew into go along" : ""}.</p><div class="row"><button class="line" data-a="share">Copy algorithm link</button><button class="line" data-a="dup">Duplicate</button><button class="line bad" data-a="del">Delete feed</button></div></div>`, paint(f));
+  ${f.lessons.some((l) => !l.x) ? `<button class="line" data-a="reset" style="margin-top:14px">Forget all it learned</button>` : ""}<div class="sec"><h4>Share how it chooses</h4><p class="lead">A link gives somebody their own copy of these dials, words, sources and channels. What you watched and taught it stays with you${f.open ? ", but the subjects it grew into go along" : ""}.</p><div class="row"><button class="line" data-a="share">Copy algorithm link</button><button class="line" data-a="dup">Duplicate</button><button class="line bad" data-a="del">Delete feed</button></div></div>`, paint(f));
   const says = () => { d.querySelector("[data-auto-says]").textContent = now.auto === 1 ? `On. From videos you watch half of here, or ten minutes of a long one, and only into ${f.name}.${f.open ? ` ${AWAY}` : ""}` : `Off. What you watch moves to Seen and changes nothing.${f.open ? ` On, it learns from videos you watch half of. ${AWAY}` : ""}`; }; says();
-  const chs = () => { d.querySelector("#chs").innerHTML = now.channels.map((c) => `<button class="chip" data-ch="${c.id}" aria-label="Remove ${esc(c.name)}">${esc(c.name)} <span aria-hidden="true">×</span></button>`).join("") || `<span class="lead">None. Without one this feed has no videos.</span>`; };
+  const chs = () => { d.querySelector("#chs").innerHTML = now.channels.map((c) => `<button class="chip" data-ch="${c.id}" aria-label="Remove ${esc(c.name)}">${esc(c.name)} <span aria-hidden="true">×</span></button>`).join("") || (f.open ? "" : `<span class="lead">None. Without one this feed has no videos.</span>`); if (f.open && heard(f).length) d.querySelector("#chs").insertAdjacentHTML("beforeend", `<span class="lead">From watching it also hears from ${heard(f).map((c) => esc(c.name)).join(", ")}. Tap a name under What you taught it to stop that.</span>`); };
   const ppl = () => { d.querySelector("#ppl").innerHTML = now.people.map((p) => `<button class="chip" data-unfollow="${esc(p.ref)}" aria-label="Stop following ${esc(p.name)} here">${esc(p.name)} <span aria-hidden="true">×</span></button>`).join(""); };
   chs(); ppl();
   d.addEventListener("input", (e) => { const t = e.target;
@@ -707,7 +713,7 @@ function algoDialog(f) {
     if (t.dataset.f) now[t.dataset.f] = t.value; });
   const apply = () => {
     const changed = JSON.stringify(now) !== JSON.stringify(was); if (!changed && !forget.length) return;
-    const ok = edit(f, () => { for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) f[k] = k === "name" ? now.name.trim() || f.name : now[k]; for (const [of, k] of forget) forgetWord(f, of, k); if (f.open && f.query.trim()) f.open = 0; if (now.query !== was.query || !f.channels.length && was.channels.length) f.asked = now.channels.length ? f.asked : 0; });
+    const ok = edit(f, () => { for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) f[k] = k === "name" ? now.name.trim() || f.name : now[k]; for (const [of, k] of forget) forgetWord(f, of, k); if (f.open && f.query.trim()) f.open = 0; else if (!f.open && !f.query.trim() && was.query.trim() && f.paths.length) { f.open = 1; f.auto = 0; } if (now.query !== was.query || !f.channels.length && was.channels.length) f.asked = now.channels.length ? f.asked : 0; });
     if (!ok) return gone();
     reached("steered"); if (current !== f) return;
     // Only new sources need fetching. Anything else rearranges what is here, around a video that is playing.
@@ -730,9 +736,9 @@ function algoDialog(f) {
     if (a === "share") copy(`${location.origin}/feeds#a=${encode(portable({ ...f, ...now }))}`, b);
     if (a === "dup") { apply(); dead = true; const c = structuredClone(f); c.id = uid(); c.name = `${f.name} 2`; c.color = nextColor(); c.made = Date.now(); c.lessons = f.lessons.map((l) => ({ ...l })); c.pub = null; store.add(c); d.close(); open(c.id); }
     if (a === "norule") { watchRule("no"); b.parentElement.textContent = "New feeds start with this off."; }
-    if (a === "unwatch" || a === "reset") { const ls = f.lessons.filter((l) => !l.x && (a === "reset" || l.a)), paths = f.paths; dead = true; d.close();
-      const keys = new Set(ls.map((l) => l.k)); if (!edit(f, () => { f.lessons = f.lessons.map((l) => (keys.has(l.k) ? { ...l, x: 1 } : l)); relearn(f); prune(f); })) return gone();
-      const again = () => (current === f ? feedView(f) : 0); again(); return toast(a === "reset" ? `${f.name} starts over` : "Forgotten", () => { edit(f, () => { relive(f, ls); f.paths = paths; }); again(); }); }
+    if (a === "unwatch" || a === "reset") { const ls = f.lessons.filter((l) => !l.x && (a === "reset" || l.a)), all = f.paths; let lost = []; dead = true; d.close();
+      const keys = new Set(ls.map((l) => l.k)); if (!edit(f, () => { f.lessons = f.lessons.map((l) => (keys.has(l.k) ? { ...l, x: 1 } : l)); relearn(f); prune(f); lost = all.filter((p) => !f.paths.some((x) => x.q === p.q)); })) return gone();
+      const again = () => (current === f ? feedView(f) : 0); again(); return toast(a === "reset" ? `${f.name} starts over` : "Forgotten", () => { edit(f, () => { relive(f, ls); regain(f, lost); }); again(); }); }
     if (a === "del") { if (b.dataset.sure) {
       // Its page would otherwise stay up with nobody left who can take it down.
       if (f.pub) { b.disabled = true; try { await unpublish(f); } catch { b.disabled = false; return toast("Its public page could not be taken down just now, so nothing was deleted."); } }
@@ -959,6 +965,7 @@ function route() {
   if (h.startsWith("#a=") || h.startsWith("#k=")) { history.replaceState(0, "", "/feeds"); toWall(); return h[1] === "a" ? importDialog(h.slice(3)) : restoreDialog(h.slice(3)); }
   const w = h.match(/^#w=([\w-]{11})$/)?.[1]; if (w) { current = null; playing = null; token++; return void watchView(w); }
   const f = h.startsWith("#f=") && byId(h.slice(3));
+  if (f?.away) edit(f, () => { f.away = 0; });
   morph(() => {
     if (f) { if (current !== f) kind = "all"; feedView(f); scrollTo(0, 0); return; }
     const from = toWall(); if (h) history.replaceState(0, "", "/feeds");

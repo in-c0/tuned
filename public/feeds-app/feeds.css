@@ -160,4 +160,4 @@ h1.one{max-width:none;font-size:clamp(28px,4.4vw,46px);margin:8px 0 18px}h1.tag{
 .arr li{align-items:center;padding:4px 0}.nm1{flex:1;min-width:0;display:flex;gap:10px;align-items:center}.nm1 i{width:26px;height:26px}.arr .line{padding:0 11px}.arr .line:disabled{opacity:.3}
 @media(max-width:600px){.arr li{flex-wrap:wrap}.nm1{flex-basis:100%}}
 .swrow{display:flex;align-items:center;justify-content:space-between;gap:12px}.swrow h4{margin:0}
-@media(max-width:600px){.arr li{flex-wrap:nowrap}.nm1{flex-basis:0}.arr [data-m=down]{display:none}}
+@media(max-width:600px){.arr li{flex-wrap:nowrap}.nm1{flex-basis:0}.arr .line{padding:0 8px;font-size:14px}.arr li{gap:5px}.nm1 i{display:none}}
