@@ -1,6 +1,6 @@
 // Tuned feeds. Everything personal lives in this browser (store.js), and a feed changes only when its
 // owner tells it something. Watching teaches a feed only where its owner said so, and then only what they stayed with.
-import { DIALS, blank, relearn, takenBack, learn, unlearn, knew, forget as forgetWord, rank, candidates, portable, meaning, about } from "./rank.js";
+import { DIALS, blank, relearn, takenBack, learn, unlearn, knew, forget as forgetWord, rank, words, candidates, portable, meaning, about } from "./rank.js";
 import * as store from "./store.js";
 import { STARTERS } from "./starters.js";
 import { TOPICS } from "./topics.js";
@@ -994,10 +994,20 @@ async function broughtDialog() {
   const clean = (x, n) => String(x || "").replace(/\s+/g, " ").trim().slice(0, n), makers = (b.makers || []).filter((m) => /^(@[^\s/]{2,40}|UC[\w-]{22})$/.test(m?.ref) && clean(m.name, 80)).slice(0, 300), videos = (b.videos || []).filter((v) => /^[\w-]{11}$/.test(v?.id) && clean(v.title, 200)).slice(0, 200), linked = state.feeds.find((f) => b.key && f.yt?.key === b.key);
   const chosen = new Set(), d = dialog(`From ${clean(b.from, 40) || "YouTube"}`, `<p class="lead">${makers.length} ${makers.length === 1 ? "maker" : "makers"} and ${videos.length} ${videos.length === 1 ? "video" : "videos"} were on that page. They are only in this browser. Tick what belongs to one interest; the rest is forgotten when you close this.</p>
   <label class="field">Into<select data-into>${linked ? `<option value="${linked.id}">${esc(linked.name)}</option>` : ""}<option value="new">A new feed</option>${inUse().filter((f) => f !== linked).map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select></label><label class="field" data-newname>What is it about<input name="n" maxlength="200" placeholder="Quantum physics, no pop science" autocomplete="off"></label>
-  <input class="find" type="search" placeholder="Find among them" aria-label="Find among them"><ul class="ids bring">${makers.map((m, i) => `<li><label><input type="checkbox" data-m="${i}"><span><b>${esc(clean(m.name, 80))}</b><small>Maker${m.n ? `, ${m.n} on that page` : ""}</small></span></label></li>`).join("")}${videos.map((v, i) => `<li><label><input type="checkbox" data-v="${i}"><span><b>${esc(clean(v.title, 200))}</b><small>${esc(clean(v.by, 80) || "Video")}</small></span></label></li>`).join("")}</ul>
-  <p class="lead">A maker’s public handle is looked up through our server to find their videos. The titles of videos are not sent.</p><p class="err" role="alert"></p><button class="big" data-take disabled>Tick something first</button>`);
+  <input class="find" type="search" placeholder="Find among them" aria-label="Find among them"><button type="button" class="line" data-all hidden></button><ul class="ids bring">${makers.map((m, i) => `<li><label><input type="checkbox" data-m="${i}"><span><b>${esc(clean(m.name, 80))}</b><small>Maker${m.n ? `, ${m.n} on that page` : ""}</small></span></label></li>`).join("")}${videos.map((v, i) => `<li><label><input type="checkbox" data-v="${i}"><span><b>${esc(clean(v.title, 200))}</b><small>${esc(clean(v.by, 80) || "Video")}</small></span></label></li>`).join("")}</ul>
+  <div class="bar1"><p class="err" role="alert"></p><button class="big" data-take disabled>Tick something first</button><p class="lead">We look up the public handle of a maker you ticked to find their videos. Titles of videos are not sent.</p></div>`);
   const into = d.querySelector("[data-into]"), name = d.querySelector("[data-newname]"), go = d.querySelector("[data-take]"), er = d.querySelector(".err"), rows = [...d.querySelectorAll(".bring li")], fi = d.querySelector(".find");
   const say = () => { name.hidden = into.value !== "new"; const n = chosen.size, limit = [...chosen].filter((x) => x[0] === "m").length > 12; er.textContent = limit ? "Twelve makers per feed for now." : ""; go.disabled = !n || limit || into.value === "new" && !name.querySelector("input").value.trim(); go.textContent = n ? `Bring ${n}` : "Tick something first"; };
+  // What looks like it belongs comes up, and can be ticked in one go. Nothing is ticked for anybody.
+  const all = d.querySelector("[data-all]"), ul = d.querySelector(".bring"), by = new Map(); for (const v of videos) by.set(clean(v.by, 80), `${by.get(clean(v.by, 80)) || ""} ${v.title}`);
+  let fits = [];
+  const sort = () => {
+    const f = byId(into.value), want = new Set(words(f ? `${f.name} ${about(f)}` : name.querySelector("input").value)), n = (t) => words(t).filter((w) => want.has(w)).length;
+    const at = new Map(rows.map((l) => { const s = l.querySelector("input").dataset; return [l, want.size ? n("m" in s ? `${makers[+s.m].name} ${by.get(clean(makers[+s.m].name, 80)) || ""}` : videos[+s.v].title) : 0]; }));
+    fits = rows.filter((l) => at.get(l) > 0); ul.append(...[...rows].sort((a, b) => at.get(b) - at.get(a) || rows.indexOf(a) - rows.indexOf(b))); all.hidden = !fits.length; all.textContent = `Tick the ${fits.length} that fit`;
+  };
+  all.onclick = () => { let m = [...chosen].filter((x) => x[0] === "m").length; for (const l of fits) { const i = l.querySelector("input"), s = i.dataset; if (i.checked || "m" in s && ++m > 12) continue; i.checked = true; chosen.add("m" in s ? `m${s.m}` : `v${s.v}`); } say(); };
+  let later; for (const e of [name.querySelector("input"), into]) e.addEventListener("input", () => { clearTimeout(later); later = setTimeout(sort, 250); }); sort();
   fi.oninput = () => rows.forEach((l) => { l.hidden = !l.textContent.toLowerCase().includes(fi.value.toLowerCase()); });
   d.addEventListener("change", (e) => { const s = e.target.dataset, k = "m" in s ? `m${s.m}` : "v" in s ? `v${s.v}` : ""; if (k) e.target.checked ? chosen.add(k) : chosen.delete(k); say(); }); d.addEventListener("input", say); say();
   go.onclick = async () => {
