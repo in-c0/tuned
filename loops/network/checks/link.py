@@ -3,7 +3,7 @@ from common import *
 
 V = "aaaaaaaaaaa"
 SHAPES = [f"https://youtu.be/{V}?si=x", f"https://www.youtube.com/watch?v={V}&t=30", f"https://m.youtube.com/shorts/{V}", f"youtube.com/live/{V}", f"https://music.youtube.com/watch?v={V}", f"https://youtu.be/{V}.", f"look at this https://youtu.be/{V}", f"이거봐:https://youtu.be/{V}"]
-OTHERS = ["https://www.youtube.com/@someone", "https://www.youtube.com/playlist?list=PL123", "https://example.com/a"]
+OTHERS = ["https://www.youtube.com/@someone", "https://www.youtube.com/playlist?list=PL123", "https://example.com/a", "https://web.archive.org/web/2020/https://example.com/"]
 
 
 def there(page, how):

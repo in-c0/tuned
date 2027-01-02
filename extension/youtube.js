@@ -228,7 +228,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   async function start() {
     const s = await keep.get(["interests", "connected", "channels", "asks"]); interests = s.interests || []; asks = s.asks !== false;
     if (outside && (!s.connected || !asks || (s.channels || []).length < 2)) { outside = false; note(ASKED, null); release(); }
-    if (outside) cover("One moment…", ["Finding out which channel is on."]);
+    if (outside) note(ASKED, here()), cover("One moment…", ["Finding out which channel is on."]);
     if (!s.connected) return release(), host.remove();
     const n = location.pathname === "/robots.txt" && location.hash.match(/^#tuned=([\w-]+)$/)?.[1];
     if (location.pathname === "/robots.txt" && !n && !arriving) return host.remove();

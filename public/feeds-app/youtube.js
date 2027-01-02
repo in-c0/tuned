@@ -44,4 +44,4 @@ export function linked(said) {
   return null;
 }
 /** An address of some other kind, and nothing else. Never what somebody wants to see more of in those words. */
-export const isAddress = (said) => { const l = parts(said); return l.length === 1 && (/^https?:\/\//i.test(l[0]) || /^[\w.-]+\.(be|com)\//i.test(l[0]) && OURS.includes(host(address(l[0]) || new URL("https://x.invalid")))); };
+export const isAddress = (said) => { const l = /^\S+$/.test(String(said || "").trim()) ? [String(said).trim()] : []; return l.length === 1 && (/^https?:\/\//i.test(l[0]) || /^[\w.-]+\.(be|com)\//i.test(l[0]) && OURS.includes(host(address(l[0]) || new URL("https://x.invalid")))); };
