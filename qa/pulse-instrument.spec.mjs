@@ -101,7 +101,7 @@ const ALLOWED = [
   "feeds_typed_played",
   "feeds_typed_empty",
   "feeds_arrived",
-  "feeds_published", "feeds_followed", "feeds_copied", "feeds_channel_bound",
+  "feeds_published", "feeds_followed", "feeds_copied", "feeds_channel_bound", "feeds_brought", "feeds_watch_yes", "feeds_open_feed",
   "feeds_ad_published", "feeds_ad_followed", "feeds_ad_copied", "feeds_ad_channel_bound",
   "feeds_ad_arrived", "feeds_ad_typed", "feeds_ad_started", "feeds_ad_played", "feeds_ad_typed_played", "feeds_ad_steered", "feeds_ad_back_day1", "feeds_ad_back_week1", "feeds_ad_back_day7", "feeds_ad_typed_empty",
   "landing_render",

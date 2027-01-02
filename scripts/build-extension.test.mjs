@@ -12,9 +12,9 @@ test("the store copy holds the same files with manifest.json at the top", () => 
   assert.ok(store.includes("manifest.json"));
   assert.deepEqual(store.map((f) => `tuned-for-youtube/${f}`), names(pack()));
 });
-test("it asks for storage only, and runs on YouTube and /feeds only", () => {
+test("it asks for storage only, and runs on YouTube and our own two pages only", () => {
   const m = JSON.parse(readFileSync(new URL("../extension/manifest.json", import.meta.url)));
   assert.deepEqual(m.permissions, ["storage"]);
   assert.equal(m.host_permissions, undefined);
-  assert.deepEqual(m.content_scripts.flatMap((c) => c.matches), ["https://www.youtube.com/*", "https://justtuned.com/feeds*", "https://www.justtuned.com/feeds*"]);
+  assert.deepEqual(m.content_scripts.flatMap((c) => c.matches), ["https://www.youtube.com/*", "https://justtuned.com/", "https://justtuned.com/?*", "https://justtuned.com/feeds*", "https://www.justtuned.com/", "https://www.justtuned.com/?*", "https://www.justtuned.com/feeds*"]);
 });
