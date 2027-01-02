@@ -130,7 +130,8 @@ await step("choosing the channel YouTube is already on reloads a page that was o
 });
 await step("a link from elsewhere is stopped until it is said where it belongs", async () => {
   yt.active = "222"; const k = await ctx.newPage(); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await k.waitForTimeout(900); assert.equal(await playing(k), false, "it played before anybody chose"); await shot(k, "15-from-elsewhere");
-  await k.reload(); await k.waitForTimeout(900); assert.equal(await playing(k), false, "loading it again was taken for an answer"); await k.mouse.click(1100, 300); await k.keyboard.press("k"); await k.keyboard.press("f"); assert.equal(await k.evaluate(() => !!document.fullscreenElement), false);
+  await k.reload(); await k.waitForTimeout(900); assert.equal(await playing(k), false, "loading it again was taken for an answer"); await k.goto("https://www.youtube.com/"); await k.goto(`https://www.youtube.com/watch?v=${V1}`, FROM); await until(() => playing(k), "it asked again on a way through YouTube"); await k.reload(); await until(() => playing(k), "a reload after that asked again");
+  await k.goto("about:blank"); await k.goto(`https://www.youtube.com/watch?v=${V1}`); await k.waitForTimeout(900); assert.equal(await playing(k), false); await k.mouse.click(1100, 300); await k.keyboard.press("k"); await k.keyboard.press("f"); assert.equal(await k.evaluate(() => !!document.fullscreenElement), false);
   await k.keyboard.press("Enter"); await until(() => playing(k), "the channel that is on did not play it"); await title(k, /as 222/);
   await k.reload(); await k.waitForTimeout(700); await until(() => playing(k), "a reload asked again");
   const last = async (n) => { await k.keyboard.press("ArrowUp"); for (let i = 1; i < n; i++) await k.keyboard.press("ArrowUp"); await k.keyboard.press("Enter"); };

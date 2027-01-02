@@ -33,7 +33,7 @@ export function openAs(yt, next) {
   window.open(`https://www.youtube.com/channel_switcher?next=${encodeURIComponent(next)}`, "_blank", "noopener");
 }
 const address = (t) => { try { return new URL(/^https?:\/\//i.test(t) ? t : `https://${t}`); } catch { return null; } }, host = (u) => u.hostname.toLowerCase().replace(/^(www|m|music)\./, ""), OURS = ["youtu.be", "youtube.com", "youtube-nocookie.com"];
-const parts = (said) => String(said || "").trim().split(/\s+/).map((t) => t.replace(/^[<("'“]+|[>)"'”.,!?;:…]+$/g, "")).filter(Boolean);
+const parts = (said) => String(said || "").replace(/https?:\/\//gi, " $&").trim().split(/\s+/).map((t) => t.replace(/^[<("'“]+|[>)"'”.,!?;:…]+$/g, "")).filter(Boolean);
 /** The one video a link leads to, in any of the shapes YouTube hands out, also with words around it as when somebody shares one, or null. */
 export function linked(said) {
   for (const t of parts(said)) {
