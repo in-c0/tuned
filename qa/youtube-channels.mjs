@@ -4,6 +4,7 @@
 //   npx wrangler dev --local --port 8787 &   node qa/youtube-channels.mjs [folder for screenshots]   (SCALE=1 gives the 1280 x 800 the Chrome Web Store asks for)
 import { createRequire } from "node:module";
 import { mkdtempSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,7 +13,9 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 
 const LOCAL = process.env.TUNED_URL || "http://localhost:8787", SHOTS = process.argv[2];
 const EXT = fileURLToPath(new URL("../extension", import.meta.url));
-const V1 = "aaaaaaaaaaa", V2 = "bbbbbbbbbbb";
+const V1 = "aaaaaaaaaaa", V2 = "bbbbbbbbbbb", V3 = "ccccccccccc", V4 = "ddddddddddd";
+// Six seconds of a real file, for what depends on a real length.
+const FILM = `data:video/webm;base64,${execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "testsrc=s=160x90:r=10:d=6", "-c:v", "libvpx", "-b:v", "60k", "-f", "webm", "-"], { maxBuffer: 9e6 }).toString("base64")}`;
 const yt = { active: "111", deaf: false, lands: "", reads: 0, switches: 0 };
 const ACCOUNTS = [["sam@example.com", [["111", "Sam Lee", "@samlee"], ["222", "qubits at night", "@qubitsatnight"], ["333", "rooms i like", "@roomsilike"]]], ["sam.work@example.com", [["444", "Sam Lee", "@saml-work"]]]];
 const list = () => `)]}'\n${JSON.stringify({ data: { actions: [{ getMultiPageMenuAction: { menu: { multiPageMenuRenderer: { sections: ACCOUNTS.map(([email, cs], u) => ({ accountSectionListRenderer: { header: { googleAccountHeaderRenderer: { name: { simpleText: "Sam" }, email: { simpleText: email } } }, contents: [{ accountItemSectionRenderer: { contents: cs.map(([id, name, handle]) => ({ accountItem: { accountName: { simpleText: name }, channelHandle: { simpleText: handle }, isSelected: yt.active === id, accountPhoto: { thumbnails: [] }, serviceEndpoint: { selectActiveIdentityEndpoint: { supportedTokens: [...(id === "222" || id === "333" ? [{ pageIdToken: { pageId: id } }] : []), { datasyncIdToken: { datasyncIdToken: `${id}||` } }, { accountSigninToken: { signinUrl: `/signin?authuser=${u}&pageid=${id}&next=%2F` } }] } } } })) } }] } })) } } } }] } })}`;
@@ -28,6 +31,7 @@ await ctx.route(/^https:\/\/www\.youtube\.com\//, (r) => {
   if (u.pathname === "/getAccountSwitcherEndpoint") { yt.reads++; return r.fulfill({ contentType: "application/json", body: list() }); }
   if (u.pathname === "/oembed") return r.fulfill({ contentType: "application/json", headers: { "access-control-allow-origin": "*" }, body: JSON.stringify({ title: "A quiet room with one good lamp", author_name: "Someone" }) });
   if (u.pathname === "/signin") { yt.switches++; if (!yt.deaf) yt.active = u.searchParams.get("pageid"); return html(`<meta http-equiv="refresh" content="0;url=${(yt.lands || u.searchParams.get("next")).replace(/"/g, "")}">`); }
+  if ([V3, V4].includes(u.searchParams.get("v"))) return html(`<!doctype html><title>YouTube stand-in</title><h1>Stand-in, signed in as ${yt.active}</h1><video muted autoplay width="320" src="${FILM}"></video>`);
   return html(page(u.pathname));
 });
 await ctx.route(/^https:\/\/justtuned\.com\//, async (r) => { const u = new URL(r.request().url()); const a = await fetch(LOCAL + u.pathname + u.search, { method: r.request().method(), body: r.request().postData() || undefined, headers: { "content-type": r.request().headers()["content-type"] || "text/plain" } }); await r.fulfill({ status: a.status, headers: Object.fromEntries([...a.headers].filter(([k]) => !/encoding|length/.test(k))), body: Buffer.from(await a.arrayBuffer()) }); });
@@ -120,6 +124,20 @@ await step("watching privately changes no feed; saving changes only the one chos
   await w.locator("[data-save]", { hasText: /rooms/i }).click();
   const a = JSON.parse(before).feeds, z = await w.evaluate(() => JSON.parse(localStorage.getItem("tuned.feeds.v1")).feeds);
   assert.deepEqual(z.find((f) => /qubits/i.test(f.name)), a.find((f) => /qubits/i.test(f.name))); const r = z.find((f) => /rooms/i.test(f.name)); assert.equal(r.sent[0].id, `yt:${V2}`); assert.ok(r.lessons.length); await w.close();
+});
+const learned = () => t.evaluate(() => JSON.parse(localStorage.getItem("tuned.feeds.v1")).feeds.map((f) => [f.yt?.name, f.lessons.filter((l) => l.a && !l.x).map((l) => l.k.split("|")[0])]));
+const count = async (name) => (await learned()).find(([n]) => n === name)[1].length, total = async () => (await learned()).reduce((n, [, l]) => n + l.length, 0);
+await step("watching on YouTube teaches nothing until a feed is told it may, and then only the feed of that channel", async () => {
+  yt.active = "222"; await t.goto("https://justtuned.com/"); await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(5500); assert.equal(await total(), 0, "it learned without being told");
+  const id = await t.evaluate(() => JSON.parse(localStorage.getItem("tuned.feeds.v1")).feeds.find((f) => f.yt?.name === "qubits at night").id);
+  await t.goto(`https://justtuned.com/feeds#f=${id}`); await t.reload(); await t.locator(".tools [data-algo]").click(); await t.locator("[data-ytl]").click(); await shot(t, "12-may-learn"); await t.keyboard.press("Escape"); await t.waitForTimeout(400);
+  yt.active = "333"; await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(5500); assert.equal(await total(), 0, "watching in another channel taught a feed");
+  yt.active = "222"; await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(5000); await shot(y, "13-learned"); await until(async () => await count("qubits at night") === 1, "half watched in its channel, and the feed did not learn"); assert.equal(await total(), 1);
+});
+await step("with Tuned closed it waits on this computer, and turned off it stops", async () => {
+  const at = t.url(); await t.goto("about:blank"); await y.goto(`https://www.youtube.com/watch?v=${V4}`); await y.waitForTimeout(5500); await t.goto(at); await until(async () => await count("qubits at night") === 2, "what was watched meanwhile did not arrive");
+  await t.locator(".tools [data-algo]").click(); await t.locator("[data-ytl]").click(); await t.keyboard.press("Escape"); await t.waitForTimeout(300); await t.locator(".tools [data-algo]").click(); await t.locator("[data-a=unwatch]").click(); await t.waitForTimeout(500); assert.equal(await total(), 0, "Forget left something");
+  await y.goto(`https://www.youtube.com/watch?v=${V3}`); await y.waitForTimeout(5500); await t.reload(); await t.waitForTimeout(600); assert.equal(await total(), 0, "it went on learning after it was turned off");
 });
 await step("a hundred interests: any of them in two presses", async () => {
   await t.evaluate(() => { const s = JSON.parse(localStorage.getItem("tuned.feeds.v1")); for (let i = 0; i < 100; i++) s.feeds.push({ ...s.feeds[0], id: `many${String(i).padStart(4, "0")}`, name: `Interest number ${i}`, yt: null, src: ["podcasts"], query: "x", channels: [] }); localStorage.setItem("tuned.feeds.v1", JSON.stringify(s)); });

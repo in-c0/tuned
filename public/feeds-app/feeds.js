@@ -682,12 +682,12 @@ async function addChannel(f, u) {
 }
 function algoDialog(f) {
   // A draft: another tab may change the feed while this is open, and closing applies only what was changed here.
-  const pick = (x) => ({ auto: x.auto, name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), paths: x.paths.map((p) => ({ ...p })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
+  const pick = (x) => ({ auto: x.auto, ytl: x.ytl || 0, name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), paths: x.paths.map((p) => ({ ...p })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
   const chips = (o, of) => Object.entries(o).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 40).map(([t, w]) => `<button class="chip ${w < 0 ? "minus" : ""}" data-forget="${of}" data-key="${esc(t)}" aria-label="Forget ${esc(t)}, which you want ${w < 0 ? "less" : "more"} of">${w < 0 ? "−" : "+"} ${esc(t)}</button>`).join("");
   const n = f.profile.basics, learned = (n ? `<button class="chip" data-forget="basics" data-key="basics" aria-label="Forget that you know the basics here">You know the basics${n < 3 ? `, ${n} of 3 sure` : ""}</button>` : "") + chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
   const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it, and all of it is yours to change.</p>
   <label class="field what">What it should bring you<textarea data-f="query" maxlength="200" rows="2" placeholder="The subject, the level, what to leave out">${esc(f.query)}</textarea></label>${meaning(f) ? `<p class="lead">Read as: ${said(f)}.</p>` : ""}
-  <div class="sec"><div class="swrow"><h4>Learn from what I watch</h4><button class="switch" role="switch" data-auto aria-checked="${f.auto === 1}" aria-label="Learn from what I watch"><i></i></button></div><p class="lead" data-auto-says></p>${watchRule() === "all" ? `<p class="lead">New feeds learn from watching too. <button class="inl" data-a="norule">Stop that</button></p>` : ""}${kept(f).length ? `<button class="line" data-a="unwatch" style="margin-top:10px">Forget what it learned from watching</button>` : ""}</div>
+  <div class="sec"><div class="swrow"><h4>Learn from what I watch</h4><button class="switch" role="switch" data-auto aria-checked="${f.auto === 1}" aria-label="Learn from what I watch"><i></i></button></div><p class="lead" data-auto-says></p>${f.yt?.key && tube.youtube().connected ? `<div class="swrow" style="margin-top:12px"><h4>And on YouTube, as ${esc(f.yt.name)}</h4><button class="switch" role="switch" data-ytl aria-checked="${f.ytl === 1}" aria-label="Learn from what I watch on YouTube as ${esc(f.yt.name)}"><i></i></button></div><p class="lead">From videos you watch half of there, or ten minutes of a long one, in that channel only. The extension notes them on this computer until you open Tuned here.</p>` : ""}${watchRule() === "all" ? `<p class="lead">New feeds learn from watching too. <button class="inl" data-a="norule">Stop that</button></p>` : ""}${kept(f).length ? `<button class="line" data-a="unwatch" style="margin-top:10px">Forget what it learned from watching</button>` : ""}</div>
   ${DIALS.map(([k, n, lo, hi]) => `<label class="dial"><span>${n}</span><output>${f.dials[k]}%</output><input type="range" min="0" max="100" step="5" data-dial="${k}" value="${f.dials[k]}" style="--p:${f.dials[k]}%"><small>${esc(lo)}</small><small>${esc(hi)}</small></label>`).join("")}
   <div class="sec"><h4>YouTube channels</h4><div class="chips" id="chs"></div><form class="row" style="margin-top:10px"><input name="u" placeholder="Channel name or link" aria-label="Add a YouTube channel" autocapitalize="off"><button class="line">Add</button></form><p class="err" role="alert"></p></div>
   <div class="sec"><h4>People and agents</h4><p class="lead">What they choose arrives here when it is about ${esc(f.name)}, and is marked with who chose it.</p><div class="chips" id="ppl"></div><form class="row" data-person style="margin-top:10px"><input name="person" placeholder="@sportstech or a link to a Tuned page" aria-label="Follow a public Tuned feed" autocapitalize="off"><button class="line">Follow</button></form><p class="err" data-person-err role="alert"></p></div>
@@ -709,6 +709,7 @@ function algoDialog(f) {
     const changed = JSON.stringify(now) !== JSON.stringify(was); if (!changed && !forget.length) return;
     const ok = edit(f, () => { for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) f[k] = k === "name" ? now.name.trim() || f.name : now[k]; for (const [of, k] of forget) forgetWord(f, of, k); if (f.open && f.query.trim()) f.open = 0; if (now.query !== was.query || !f.channels.length && was.channels.length) f.asked = now.channels.length ? f.asked : 0; });
     if (!ok) return gone();
+    if (now.ytl !== was.ytl || now.name !== was.name) tube.tellInterests(state.feeds);
     reached("steered"); if (current !== f) return;
     // Only new sources need fetching. Anything else rearranges what is here, around a video that is playing.
     if (["query", "src", "channels", "people", "paths"].some((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]))) {
@@ -721,6 +722,7 @@ function algoDialog(f) {
   let dead = false;
   d.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.src) { const s = b.dataset.src, y = !now.src.includes(s); now.src = y ? [...now.src, s] : now.src.filter((x) => x !== s); b.setAttribute("aria-pressed", y); }
+    if ("ytl" in b.dataset) { now.ytl = now.ytl ? 0 : 1; b.setAttribute("aria-checked", !!now.ytl); }
     if ("auto" in b.dataset) { now.auto = now.auto === 1 ? -1 : 1; b.setAttribute("aria-checked", now.auto === 1); says(); }
     if (b.dataset.ch) { now.channels = now.channels.filter((c) => c.id !== b.dataset.ch); chs(); }
     if (b.dataset.path) { now.paths = now.paths.filter((p) => p.q !== b.dataset.path); b.remove(); }
@@ -977,6 +979,18 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 arrived(); route(); takeAlong(); meet();
 /** A channel named by hand, on a phone say, is the one of that name found here, if there is only one. */
 function recognise() { for (const f of state.feeds) if (f.yt && !f.yt.key) { const c = tube.youtube().channels.filter((x) => same(x.name, f.yt.name)); if (c.length === 1) edit(f, () => { f.yt = { key: c[0].key, name: c[0].name, handle: c[0].handle }; }, true); } }
+/** What was watched on YouTube itself, into the feeds of that channel that were told they may. */
+tube.whenStayed((stayed, unstayed) => {
+  const n = new Map();
+  for (const s of stayed) for (const f of state.feeds) {
+    if (f.ytl !== 1 || f.yt?.key !== s.key || kept(f).some((l) => l.k.startsWith(`yt:${s.id}|`))) continue;
+    const item = store.cleanItem({ id: `yt:${s.id}`, kind: "video", source: "YouTube", title: s.title, url: `https://www.youtube.com/watch?v=${s.id}`, by: s.by, thumb: `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`, seconds: s.seconds }); if (!item) continue;
+    let new1 = false; if (edit(f, () => { if (f.ytl !== 1 || kept(f).some((l) => l.k.startsWith(`${item.id}|`))) return; new1 = true; learn(f, item, WATCHED, Date.now(), true); if (f.open) f.lessons.at(-1).i = item.title; f.profile.done[item.id] = Date.now(); note(f, item, "Stayed with"); }) && new1) { n.set(f, (n.get(f) || 0) + 1); if (f.open) becomes(f); }
+  }
+  for (const s of unstayed) for (const f of state.feeds) if (f.yt?.key === s.key && kept(f).some((l) => l.k.startsWith(`yt:${s.id}|`))) edit(f, () => { unlearn(f, { id: `yt:${s.id}` }, 1, true); prune(f); });
+  if (n.size) toast([...n].map(([f, k]) => `${f.name} learned from ${k} ${k === 1 ? "video" : "videos"} you watched on YouTube`).join(". "), null, 6000);
+  if (n.size && !current && !document.querySelector("dialog[open]")) wall();
+});
 tube.whenKnown(() => { recognise(); tube.tellInterests(state.feeds); document.querySelector("dialog[data-tube-dialog]")?.redraw(); document.querySelector("[data-as]")?.redraw(); channelRow(); });
 if (state.feeds.length) navigator.storage?.persist?.().catch(() => {});
 /** A phone keeps a tab for days, so coming back is noticed whenever the page comes to the front. */

@@ -139,6 +139,33 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     bar.replaceChildren(...kids); bar.hidden = false;
   }
 
+  // ---------- what somebody stays with, for the feeds they said may learn from it ----------
+  // Nothing is noted unless a feed on Tuned was told, by name, to learn from the channel that is on. It stays on this computer until the Tuned page takes it.
+  const learns = () => !!mine && !moved && !holding && feedsOf(mine.key).some((i) => i.learn);
+  let at = { id: "", last: 0, secs: new Set(), done: false };
+  document.addEventListener("timeupdate", (e) => {
+    const v = e.target; if (!(v instanceof HTMLVideoElement) || v.closest(PREVIEW) || v.closest(".ad-showing") || !learns()) return;
+    const id = videoOf(location.href); if (!id || !Number.isFinite(v.duration) || v.duration <= 0) return;
+    if (at.id !== id) at = { id, last: v.currentTime, secs: new Set(), done: false };
+    const d = v.currentTime - at.last; if (d > 0 && d < 3) for (let t = Math.floor(at.last); t < v.currentTime; t++) at.secs.add(t); at.last = v.currentTime;
+    if (at.done || at.secs.size < Math.min(v.duration / 2, 600)) return; at.done = true; stayed(id, v.duration);
+  }, true);
+  async function stayed(id, seconds) {
+    const key = mine.key;
+    // YouTube's public description of the video, asked without saying who asks. The page's own title can still be the previous video's.
+    let o; try { const r = await fetch(`/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${id}`)}`, { credentials: "omit" }); if (!r.ok) return; o = await r.json(); } catch { return; }
+    if (!o.title || !learns() || mine.key !== key) return;
+    const had = (await keep.get("stayed")).stayed || [];
+    await keep.set({ stayed: [...had.filter((s) => s.id !== id || s.key !== key), { id, key, title: String(o.title).slice(0, 400), by: String(o.author_name || "").slice(0, 200), seconds: Math.round(seconds), at: Date.now() }].slice(-200) });
+    flash(feedsOf(key).filter((i) => i.learn).map((i) => i.name).join(", "), id, key);
+  }
+  /** Said where it happens, and taken back there. */
+  let fading;
+  function flash(names, id, key) {
+    const p = h("div", { className: "pill", role: "status" }, h("span", {}, `${names} learned from this`), h("button", { onclick: async () => { const l = (await keep.get(["stayed", "unstayed"])); await keep.set({ stayed: (l.stayed || []).filter((s) => s.id !== id || s.key !== key), unstayed: [...(l.unstayed || []), { id, key }].slice(-200) }); p.replaceChildren(h("span", {}, "Forgotten")); } }, h("u", {}, "Forget it")));
+    bar.append(p); bar.hidden = false; clearTimeout(fading); fading = setTimeout(() => p.remove(), 12000);
+  }
+
   // "Watch in…" appears on whichever thumbnail the pointer is on.
   let over1 = null;
   document.addEventListener("pointerover", (e) => {
