@@ -10,7 +10,7 @@ import worker from "../src/index";
 import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
-import { letters, question, withFit } from "../src/fit";
+import { AT_ONCE, letters, likely, question, withFit } from "../src/fit";
 import { nameOf } from "../src/people";
 import { graded, unpack } from "../src/fit";
 import { isSentence, parseIntent } from "../src/intent";
@@ -102,6 +102,13 @@ describe("every item is read against the interest, whoever made it", () => {
   it("reads letters however the model spaces them, and only for numbers it was given", () => {
     expect([...letters("0 a cat A\n1: cars X\n2. N\n3 who knows U.\n4 a thing a\n77 far A\n1 again A", 5)]).toEqual([[0, 2], [1, 0], [2, 1], [3, 3]]);
   });
+  it("reads the likeliest first, and once enough fit only what has just come out", async () => {
+    const asked: string[] = []; const AI = ai((u) => { asked.push(...[...u.matchAll(/^\d+\. (.*)$/gm)].map((m) => JSON.parse(m[1]).title)); return [...u.matchAll(/^(\d+)\. /gm)].map((m) => `${m[1]} thing A`).join("\n"); });
+    const many = [...Array.from({ length: 200 }, (_, i) => item(`yt:o${i}`, `Something else ${i}`, { at: "2020-01-01T00:00:00Z" })), ...Array.from({ length: 30 }, (_, i) => item(`yt:k${i}`, `Kayak roll lesson ${i}`, { at: "2020-01-01T00:00:00Z" }))] as any[];
+    const a = await all("kayak rolling", many, AI); await Promise.all(a.later); expect(asked).toHaveLength(AT_ONCE); expect(asked.filter((t) => t.startsWith("Kayak"))).toHaveLength(30);
+    asked.length = 0; const fresh = item("yt:new", "Kayak today", { at: new Date().toISOString() }) as any, b = await all("kayak rolling", [...many, fresh], AI); await Promise.all(b.later); expect(asked).toEqual(["Kayak today"]);
+  });
+  it("counts a maker's other titles for one that says little", () => { const l = likely("cello lessons", [item("1", "Episode 4", { by: "Anna" }), item("2", "Episode 5", { by: "Bo" }), item("3", "Cello bow hold lesson", { by: "Bo" })] as any[]); expect(l.map((i) => i.id)).toEqual(["3", "2", "1"]); });
   it("asks once, keeps the verdicts, and asks again only about what was skipped", async () => {
     calls.n = 0; const AI = ai((u) => [...u.matchAll(/^(\d+)\. /gm)].map((m) => +m[1]).filter((n) => n !== 3 || calls.n > 1).map((n) => `${n} thing ${n % 2 ? "X" : "A"}`).join("\n"));
     const a = await all("electric eels", found(6), AI); await Promise.all(a.later);

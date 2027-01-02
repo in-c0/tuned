@@ -108,13 +108,13 @@ export async function deepen(q: string, intent: Intent, env: Env, address: strin
     const save = (items: Made[]) => env.DB.prepare("INSERT OR REPLACE INTO interest_pool (phrase, pool) VALUES (?, ?)").bind(keyOf(q), JSON.stringify({ channels: makers(items), items: items.filter((i) => i.fit !== 0).sort((a, b) => (b.fit === 2 ? 10 + (b.worth ?? 5) : 0) - (a.fit === 2 ? 10 + (a.worth ?? 5) : 0)).slice(0, KEEP).map(({ channel: _, fit: __, worth: ___, ...i }) => i) })).run();
     await save(all);
     later((async () => {
-      const first = await read(raw, 25_000), good = first.filter((i) => i.fit === 2 && (i.worth ?? 0) >= 7).length, had = new Set(ids);
+      const first = all.filter((i) => i.fit === 2).length >= 25 ? all : await read(raw, 25_000), good = first.filter((i) => i.fit === 2 && (i.worth ?? 0) >= 7).length, had = new Set(ids);
       // The shelf promised more than it held: now it is worth a search.
       const more = !searched && good < 20 && await spend(env.DB, 100, SOME) ? mix(await search(intent.searches.slice(0, 1)), 50, had) : [];
       more.forEach((v) => had.add(v));
       // Who teaches it well has taught more of it than a search shows. This also puts them on the shelf for the next person.
       const extra = [...more, ...(await fromLists(makers(first).slice(0, 6), intent, env, key, 100 - more.length, had))];
-      await save([...first, ...(await read(await look(extra), 25_000))]);
+      await save([...first, ...(good < 20 ? await read(await look(extra), 25_000) : await look(extra))]);
     })().catch((e) => console.error("pool", String((e as Error)?.message ?? e))));
     return { channels, items: all };
   } catch (e) { seen("pool_failed"); console.error("pool", String((e as Error)?.message ?? e)); return null; }
