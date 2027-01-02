@@ -48,10 +48,11 @@ export const own = (feed) => new Set(words(`${feed.name} ${about(feed)} ${feed.m
 const sharedStart = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; };
 const near = (mine, joined, t) => sharedStart(joined, t) > 5 || mine.has(t) || joined.includes(t) && t.length > 5 || [...mine].some((m) => Math.min(m.length, t.length) > 3 && (t.startsWith(m) || m.startsWith(t)));
 /** Teach ONE feed. The caller chooses which; nothing here can reach a second one. */
-export function learn(feed, item, delta, at = Date.now()) {
+export const relearn = (feed) => Object.assign(feed.profile, { ...taught(feed.lessons) });
+export function learn(feed, item, delta, at = Date.now(), watched = false) {
   // In a sentence every word was chosen. Turning down one teardown is not turning down teardowns.
   const mine = new Set([...own(feed), ...words(feed.query)]), joined = [...own(feed)].join("");
-  feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !/^\d/.test(t) && !near(mine, joined, t)), b: item.by || "" }];
+  feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: delta, w: terms(item).filter((t) => !NOISE.has(t) && !/^\d/.test(t) && !near(mine, joined, t)), b: item.by || "", ...(watched ? { a: 1 } : {}) }];
   Object.assign(feed.profile, taught(feed.lessons)); return feed.profile;
 }
 /** Something that says of itself that it is for people who are new to this. */
@@ -62,8 +63,8 @@ export function knew(feed, item, at = Date.now()) {
   feed.lessons = [...(feed.lessons || []), { k: `${item.id}|${at}`, at, d: 0, n: 1, w: [], b: "" }]; Object.assign(feed.profile, taught(feed.lessons)); return true;
 }
 /** Take back what one item taught: the lesson itself, not an opposite one on top. */
-export function unlearn(feed, item, delta) {
-  feed.lessons = feed.lessons.map((l) => (l.k.startsWith(`${item.id}|`) && !l.f && Math.sign(l.d) === Math.sign(delta) ? { ...l, x: 1 } : l));
+export function unlearn(feed, item, delta, watched = false) {
+  feed.lessons = feed.lessons.map((l) => (l.k.startsWith(`${item.id}|`) && !l.f && !!l.a === watched && Math.sign(l.d) === Math.sign(delta) ? { ...l, x: 1 } : l));
   Object.assign(feed.profile, taught(feed.lessons));
 }
 export function forget(feed, of, key, at = Date.now()) {
@@ -135,7 +136,7 @@ export function score(feed, item, now = Date.now(), stand = null, since = 0) {
     [item.fit === 1 ? -0.5 - 3 * (1 - d.odd / 100) : 0, ""],
     [item.fit === 2 ? 0.5 : 0, item.fit === 2 && !item.path && (meant || hit <= 0.6) ? (meant ? (item.worth ?? 5) >= 7 ? "it fits what you asked for" : "it is the nearest we found to what you asked for" : `it is about ${feed.name}`) : ""],
     // A direction its owner let this feed take.
-    [item.path ? 0.4 : 0, item.path ? `it is about ${item.path}, which you added` : ""],
+    [item.path ? 0.4 : 0, item.path ? item.begin ? `${item.path} is one of the things this feed began with` : item.grew ? `you stayed with things like it (${item.path})` : `it is about ${item.path}, which you added` : ""],
     // For a sentence every item also has how much somebody who wrote it would get from it.
     [Number.isFinite(item.worth) ? (item.worth - 5) * 0.4 : 0, ""],
     // Search results mention the words by definition, so for them it says little.
@@ -225,5 +226,5 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
 /** What travels when an algorithm is shared: the choices, never what was learned from anybody's taps. */
 export function portable(feed) {
   const { name, color, query, more, less, dials, src, channels } = feed, paths = (feed.paths || []).map(({ q, label }) => ({ q, label }));
-  return { v: 1, name, color, query, more, less, dials, src, channels, ...(paths.length ? { paths } : {}) };
+  return { v: 1, name, color, query, more, less, dials, src, channels, ...(paths.length ? { paths } : {}), ...(feed.open ? { open: 1 } : {}) };
 }

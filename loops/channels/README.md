@@ -86,9 +86,10 @@ feeds. It syncs inside the encrypted copy and is never part of a shared or publi
 | JT-001 accounts, 002 channels, 004 routing | work against a stand-in; **not yet tried with real accounts** |
 | JT-003 switch in two presses | passes |
 | JT-005 create without an account, 012 persistence, 013 ownership, 014 following per feed | worked before this change |
+| Reorder, archive, reset | built: archived feeds keep what they learned; "Forget what it learned from watching" and "Forget all it learned" |
 | JT-006 a hundred | passes: 102 feeds, any in two presses |
 | JT-007 isolation, 008 private, 009 routing between feeds | pass in the browser test |
-| JT-010 learning from watching | not built |
+| JT-010 learning from watching | built: asked once, after half of a video (or ten minutes), and only the feed it was watched in learns. Tested with a stand-in player; the real one was seen to report its time, but nobody has yet watched a real video to its half. A feed may begin with no subject ("Late night") and looks for where things lead after every third |
 | JT-011 relevance per item | #167; measured there, not again here |
 | JT-015 privacy | the page is told no address, account number or whole email (tested) |
 | JT-017 provenance | YouTube's recommendations are only ever shown on YouTube |
