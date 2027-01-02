@@ -12,6 +12,7 @@
 //
 // Every upstream is a documented public endpoint, and a source that fails is REPORTED as failed
 // (`sources[].ok`), never silently dropped: an empty lane and a broken lane are different facts.
+import { shelfState } from "./shelf";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { count, isBot } from "./metrics";
@@ -65,7 +66,7 @@ export function unxml(s: string): string {
     .replace(/&(amp|lt|gt|quot|apos|#39);/g, (_, e: string) => ENT[e])
     .trim();
 }
-const clip = (s: unknown, n: number) => (typeof s === "string" ? s.replace(/\bhttps?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, n) : "");
+export const clip = (s: unknown, n: number) => (typeof s === "string" ? s.replace(/\bhttps?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, n) : "");
 const num = (n: unknown) => (typeof n === "number" && Number.isFinite(n) ? n : Number(n) || 0);
 const iso = (s: unknown) => {
   const t = Date.parse(String(s ?? ""));
@@ -232,6 +233,8 @@ discover.get("/channels", async (c) => {
   res.headers.set("cache-control", found.by === "list" || found.by === "model" ? "public, max-age=3600" : "no-store");
   return res;
 });
+
+discover.get("/shelf", async (c) => c.json(await shelfState(c.env.DB), 200, { "cache-control": "public, max-age=30" }));
 
 /** How a sentence was read, for a feed that came with its channels (a copy, a shared link). Looked up only: reading one costs a lookup. */
 discover.get("/intent", async (c) => {

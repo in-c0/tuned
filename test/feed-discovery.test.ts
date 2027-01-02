@@ -91,7 +91,7 @@ async function advertisedPages(): Promise<{ feeds: string[]; finds: string[] }> 
   const xml = await (await get("/sitemap.xml")).text();
   const paths = [...xml.matchAll(/<loc>https?:\/\/[^/]+([^<]*)<\/loc>/g)].map((m) => m[1]);
   return {
-    feeds: paths.filter((p) => /^\/[a-z0-9-]+$/.test(p) && !["/explore", "/terms", "/privacy"].includes(p)),
+    feeds: paths.filter((p) => /^\/[a-z0-9-]+$/.test(p) && !["/explore", "/reading", "/terms", "/privacy"].includes(p)),
     finds: paths.filter((p) => /^\/[a-z0-9-]+\/[0-9]+$/.test(p)),
   };
 }

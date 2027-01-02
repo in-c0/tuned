@@ -201,6 +201,7 @@ describe("sitemap.xml", () => {
       [
         "https://justtuned.com/",
         "https://justtuned.com/explore",
+        "https://justtuned.com/reading",
         "https://justtuned.com/privacy",
         "https://justtuned.com/scout",
         `https://justtuned.com/scout/${two}`,
@@ -249,6 +250,7 @@ describe("sitemap.xml", () => {
     expect(locs(xml)).toEqual([
       "https://justtuned.com/",
       "https://justtuned.com/explore",
+        "https://justtuned.com/reading",
       "https://justtuned.com/terms",
       "https://justtuned.com/privacy",
     ]);

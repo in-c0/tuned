@@ -56,7 +56,7 @@ export function cleanFeed(f) {
   const shown = {}; for (const [k, v] of Object.entries(obj(p.shown))) if (Array.isArray(v) && v.length === 2 && v.every(Number.isFinite) && k !== "__proto__") shown[k] = v;
   const channels = list(o.channels).filter((c, i, all) => /^UC[\w-]{22}$/.test(c?.id) && all.findIndex((x) => x?.id === c.id) === i).slice(0, 12).map((c) => ({ id: c.id, name: text(c.name, 80) || "YouTube channel" }));
   // Public Tuned feeds followed in here, and the page its owner made public from it, with the key to change it.
-  const people = list(o.people).filter((p, i, all) => /^(@[a-z0-9_-]{2,30}|c:[\w-]{12})$/.test(p?.ref) && all.findIndex((x) => x?.ref === p.ref) === i).slice(0, 12).map((p) => ({ ref: p.ref, name: text(p.name, 80) || p.ref }));
+  const people = list(o.people).filter((p, i, all) => /^(@[a-z0-9_-]{2,30}|c:[\w-]{12}|b:[a-z]{2,20})$/.test(p?.ref) && all.findIndex((x) => x?.ref === p.ref) === i).slice(0, 12).map((p) => ({ ref: p.ref, name: text(p.name, 80) || p.ref }));
   const pub = /^[\w-]{12}$/.test(o.pub?.id) && /^[\w-]{24}$/.test(o.pub?.secret) ? { id: o.pub.id, secret: o.pub.secret, curator: text(o.pub.curator, 40), picks: list(o.pub.picks).filter((x) => /^yt:[\w-]{11}$/.test(x)).slice(0, 60) } : null;
   // The YouTube channel its owner keeps for this interest. No key: named by hand, so YouTube's picker asks.
   const yt = text(o.yt?.name, 80) ? { key: /^[0-9a-f]{24}$/.test(o.yt.key) ? o.yt.key : "", name: text(o.yt.name, 80), handle: text(o.yt.handle, 60) } : null;

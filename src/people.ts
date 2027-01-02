@@ -16,6 +16,7 @@ import { connection, line, underDailyLimit } from "./interest-channels";
 import { count, isBot } from "./metrics";
 import { publicFeedPage, goneFeedPage } from "./public-page";
 import { ABOUT } from "./pages";
+import { READERS, readerItems } from "./readers";
 import { keyConfigured, keyMatches } from "./keys";
 
 type Env = { Bindings: { DB: D1Database; ADMIN_KEY?: string; AI?: AiRunner; PER_ADDRESS?: { limit(o: { key: string }): Promise<{ success: boolean }> } } };
@@ -143,6 +144,7 @@ page.get("/:id", async (c) => {
 type From = { ref: string; name: string; kind: "person" | "agent"; about: string };
 const YT = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/)|youtu\.be\/)([\w-]{11})/;
 async function chosen(db: D1Database, ref: string): Promise<{ from: From; items: Found[] } | null> {
+  if (ref.startsWith("b:")) return readerItems(ref.slice(2), db);
   if (ref.startsWith("c:")) {
     const row = await find(db, ref.slice(2)); if (row?.state !== "live") return null; const p = open(row), name = p.curator || "Somebody";
     return { from: { ref, name, kind: "person", about: p.feed.name }, items: p.picks.map((x) => ({ id: x.id, kind: "video", source: "YouTube", title: x.title, url: `https://www.youtube.com/watch?v=${x.id.slice(3)}`, by: x.by, text: "", thumb: `https://i.ytimg.com/vi/${x.id.slice(3)}/hqdefault.jpg`, at: "", picked: x.at, score: 0, seconds: 0, via: name })) };
@@ -157,6 +159,7 @@ async function chosen(db: D1Database, ref: string): Promise<{ from: From; items:
 }
 /** "@sportstech", "justtuned.com/sportstech", a link to somebody's page: all name one public feed. */
 export function reference(raw: string): string | null {
+  const b = raw.trim().match(/^b:([a-z]{2,20})$/)?.[1]; if (b) return `b:${b}`;
   const s = raw.trim(), id = s.match(/(?:^c:|\/c\/)([\w-]{12})(?:$|[/?#])/)?.[1]; if (id) return `c:${id}`;
   const h = s.match(/^(?:https?:\/\/)?(?:www\.)?(?:justtuned\.com\/)?@?([a-z0-9_-]{2,30})\/?$/i)?.[1]; return h ? `@${h.toLowerCase()}` : null;
 }
@@ -164,7 +167,7 @@ export const people = new Hono<Env>();
 /** Who can be followed: Tuned's own public feeds that chose something in the last month. Pages strangers made are not listed. */
 people.get("/list", async (c) => {
   const { results } = await c.env.DB.prepare("SELECT cr.handle, cr.name, cr.kind, MAX(i.created_at) AS latest FROM creators cr JOIN items i ON i.creator_id = cr.id AND i.visibility = 'public' GROUP BY cr.id HAVING latest > strftime('%Y-%m-%dT%H:%M:%fZ','now','-30 days') ORDER BY latest DESC LIMIT 20").all<{ handle: string; name: string; kind: string; latest: string }>();
-  return c.json({ people: results.map((r) => ({ ref: `@${r.handle}`, name: r.name, kind: r.kind === "agent" ? "agent" : "person", about: ABOUT[r.handle] ?? "", latest: r.latest })) }, 200, { "cache-control": "public, max-age=300" });
+  return c.json({ people: results.map((r) => ({ ref: `@${r.handle}`, name: r.name, kind: r.kind === "agent" ? "agent" : "person", about: ABOUT[r.handle] ?? "", latest: r.latest })).concat(Object.entries(READERS).map(([slug, r]) => ({ ref: `b:${slug}`, name: r.name, kind: "person", about: r.about, latest: "", site: r.site })) as never[]) }, 200, { "cache-control": "public, max-age=300" });
 });
 people.get("/", async (c) => {
   const refs = [...new Set((c.req.query("ref") ?? "").split(",").map(reference).filter((r): r is string => !!r))].slice(0, 12), q = cleanQuery(c.req.query("q"));

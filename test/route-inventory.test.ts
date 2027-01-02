@@ -43,6 +43,7 @@ type Entry = { writes: string } | { uncounted: string };
 const INVENTORY: Record<string, Entry> = {
   // ---- public surfaces, counted ----
   "GET /": { writes: "landing_view[_bot]" },
+  "GET /reading": { writes: "reading_view[_bot]" },
   "GET /explore": { writes: "explore_view[_bot]" },
   "GET /feeds": { writes: "feeds_view[_bot]" },
   "GET /api/discover/": { writes: "discover[_bot]; one aggregate per request, never the search phrase" },
@@ -60,6 +61,7 @@ const INVENTORY: Record<string, Entry> = {
   "GET /api/people/list": { uncounted: "a short list a page shows in a dialog; what somebody does with it is counted as feeds_followed" },
   "GET /api/people/": { writes: "fit_failed / fit_limited / fit_capped when a verdict could not be made; following itself is counted once by the page as feeds_followed" },
   "POST /api/discover/next": { writes: "discover_next[_bot]" },
+  "GET /api/discover/shelf": { uncounted: "the state of a shared allowance, read by whoever looks after it" },
   "GET /api/discover/intent": { uncounted: "how a sentence already read was read, looked up for a copied feed; reading one is counted at /channels" },
   "GET /api/discover/channels": { writes: "discover_interest[_bot]; the phrase and the channels found are kept as a cache row, without anything about who asked" },
   "GET /api/discover/channel": { writes: "discover_channel[_bot]" },

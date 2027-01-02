@@ -29,3 +29,8 @@ address nor its exact words were found. What made that workaround good, in ChatG
 | 15 | An own sentence takes 13 to 19 s and shows grey | both strangers | reading, searching, judging in turn | something to watch within 5 s | part built: what was understood shows after 2.5 s, answers go out when 50 items are read |
 | 16 | Nothing says what is new since last time | phone stranger: "193 waiting" is a backlog | tiles count what is unseen | return visits name the new things first | built: one video a day from each interest, can be hidden |
 | 17 | "method developers only" was read as "without method developers only"; over 200 characters are cut in silence | desktop stranger | the reading prompt; the input limit | both sentences read right | open |
+| 18 | The public side looked abandoned | four of five public feeds silent since summer, another design | nobody kept them; a new network cannot fill itself | living, real, credited selections a visitor can follow | built: /reading, eleven link blogs followed where they are, titles and addresses only, said to be not on Tuned |
+| 19 | A manner or a language slips | bench-2 losses: "quiet", "to fall asleep"; one Portuguese and one English video in a Spanish list | titles seldom state a manner; the reader is not told to weigh the language | both lists read right by fresh judges | open |
+
+Updates 2027-01-02, evening: 11 the same kind of sentence that failed with no allowance now gives 10 of 10 (three sentences, read by the builder); 15 about 8.4 s instead of 17 to 20;
+fair comparison with a skilled search won 6.5 to 4.8 (bench-2.md).
