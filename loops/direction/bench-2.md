@@ -27,3 +27,10 @@ deep learning 10 with both fields in them, fermentation in humid weather 10 with
 Cost, measured on production the same evening: one new sentence took 319 units (three searches, details, back catalogues) and put six makers on the shelf, which held 95.
 The 3 units of a sentence the shelf can answer have not been seen yet: the overnight reading found YouTube's allowance already spent. It now also uses what is left after 18:00 in California.
 Until the shelf is filled a day carries about 17 sentences with three searches, 22 with one and some 40 from makers' lists.
+
+## What makes a wish particular (2027-01-02, adopted)
+
+Two strangers in the second round (6 and 6 of 10, "not yet") found feeds that had the subject and missed the point of the sentence, outdoors and from life, and still said "it fits what you asked for".
+The question that gives an item its digit now says that the right subject without what makes the wish particular is 5 at most. Same sixteen sentences, same pools, one blind judge:
+6.8 against 6.2, better in ten, worse in four, two even; fitting 7.1 against 6.3 of ten. Worse for force plates (4.5 against 6), bugs for a child, classical music, topological order. One judge, so a direction and not a measure.
+

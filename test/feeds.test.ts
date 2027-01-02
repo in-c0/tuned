@@ -46,7 +46,10 @@ describe("each feed owns its algorithm", () => {
     const s0 = score(f, a, NOW).total;
     learn(f, item("9", "Entanglement explained"), 1);
     expect(score(f, a, NOW).total).toBeGreaterThan(s0);
-    learn(f, item("8", "Superconductors rant"), -1);
+    // One removal says "not this", not "nothing with these words". Two different ones with the same word do, and the same one twice does not.
+    learn(f, item("8", "Superconductors rant"), -1); learn(f, item("8", "Superconductors rant"), -1);
+    expect(score(f, b, NOW).why.join()).not.toContain("like things you removed here");
+    learn(f, item("7", "Superconductors hype"), -1);
     expect(score(f, b, NOW).why.join()).toContain("like things you removed here");
   });
   it("ranks on topic above off topic", () => {
@@ -71,7 +74,7 @@ describe("each feed owns its algorithm", () => {
     }
   });
   it("never holds the interest's own words against it", () => {
-    const f = feed(); learn(f, item("1", "Quantum physics drama explodes"), -1);
+    const f = feed(); learn(f, item("1", "Quantum physics drama explodes"), -1); learn(f, item("2", "More quantum physics drama"), -1);
     expect(f.profile.terms).not.toHaveProperty("quantum"); expect(f.profile.terms).not.toHaveProperty("physics"); expect(f.profile.terms.drama).toBeLessThan(0);
   });
   it("takes a never-show word literally, however short, in any script", () => {
@@ -295,9 +298,9 @@ describe("the same feeds in two places", () => {
   it("keeps every lesson, setting and handled item from both, whichever way round they meet", () => {
     const base = { feeds: [f("aaaa")], gone: {} }, phone = copy(base), laptop = copy(base), p = phone.feeds[0], l = laptop.feeds[0];
     learn(p, item("1", "Entanglement"), 1, 100); p.dials.credible = 100; p.set["dial:credible"] = 100; p.less = "moon"; p.set.less = 101; p.profile.done.x = 100;
-    l.last = 500; learn(l, item("2", "Superconductors"), -1, 200); l.dials.fun = 0; l.set["dial:fun"] = 200; l.profile.done.y = 200;
+    l.last = 500; learn(l, item("2", "Superconductors"), -1, 200); learn(l, item("3", "Superconductors again"), -1, 201); l.dials.fun = 0; l.set["dial:fun"] = 200; l.profile.done.y = 200;
     const [one, two] = both(phone, laptop); expect(one).toEqual(two);
-    expect(one[0]).toMatchObject({ less: "moon", dials: { credible: 100, fun: 0 }, profile: { terms: { entanglement: 0.6, superconductor: -0.6 }, done: { x: 100, y: 200 } } });
+    expect(one[0]).toMatchObject({ less: "moon", dials: { credible: 100, fun: 0 }, profile: { terms: { entanglement: 0.6, superconductor: -1.2 }, done: { x: 100, y: 200 } } });
   });
   it("only opening a feed elsewhere changes nothing that was taught", () => {
     const phone = { feeds: [f("aaaa")], gone: {} }, laptop = copy(phone); learn(phone.feeds[0], item("1", "Entanglement"), 1, 100); laptop.feeds[0].last = 9e12; laptop.feeds[0].profile.shown.q = [1, 1];
