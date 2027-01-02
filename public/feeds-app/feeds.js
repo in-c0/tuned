@@ -1,6 +1,6 @@
 // Tuned feeds. Everything personal lives in this browser (store.js), and a feed changes only when its
 // owner tells it something. Watching teaches a feed only where its owner said so, and then only what they stayed with.
-import { DIALS, blank, relearn, learn, unlearn, knew, forget as forgetWord, rank, candidates, portable, meaning, about } from "./rank.js";
+import { DIALS, blank, relearn, takenBack, learn, unlearn, knew, forget as forgetWord, rank, candidates, portable, meaning, about } from "./rank.js";
 import * as store from "./store.js";
 import { STARTERS } from "./starters.js";
 import { TOPICS } from "./topics.js";
@@ -501,7 +501,7 @@ function tellOnce(a) { if (told || store.isKept() || current.temp) return; told 
 const PLAYER = "https://www.youtube-nocookie.com"; let watch = null;
 const WATCHED = 0.5;
 function stayWith(a, item, f) {
-  if (f.temp) return; const frame = a.querySelector("iframe"), w = watch = { a, item, f: f.id, frame, at: 0, secs: new Set(), len: item.seconds || 0, done: false, off: false, state: -1 };
+  if (f.temp) return; const frame = a.querySelector("iframe"), w = watch = { a, item, f: f.id, frame, at: 0, when: Date.now(), secs: new Set(), len: item.seconds || 0, done: false, off: false, state: -1 };
   const hello = () => frame.contentWindow?.postMessage('{"event":"listening","id":1,"channel":"widget"}', PLAYER);
   frame.addEventListener("load", () => { hello(); setTimeout(hello, 1200); });
   if (f.auto === 1) learning(w, `Watch ${item.seconds > 1200 ? "ten minutes" : "half"} of it and ${esc(f.name)} learns from it.`, `<button class="inl" data-w="off">Not from this one</button>`);
@@ -512,7 +512,7 @@ addEventListener("message", (e) => {
   let i; try { i = JSON.parse(e.data).info; } catch { return; } if (!i || typeof i !== "object") return;
   if (i.duration > 0) w.len = i.duration;
   // Which seconds went by while it played. Jumping ahead is not watching, and the same minute twice is one minute.
-  if (Number.isFinite(i.currentTime)) { const d = i.currentTime - w.at; if (d > 0 && d < 3) for (let t = Math.floor(w.at); t < i.currentTime; t++) w.secs.add(t); w.at = i.currentTime; }
+  if (Number.isFinite(i.currentTime)) { const d = i.currentTime - w.at; const real = (Date.now() - w.when) / 1000; w.when = Date.now(); if (d > 0 && d < 3 && d < real * 2.2 + 0.5) for (let t = Math.floor(w.at); t < i.currentTime; t++) w.secs.add(t); w.at = i.currentTime; }
   if (!w.done && w.len > 0 && w.secs.size >= Math.min(w.len / 2, 600)) { w.done = true; stayed(w); }
 });
 const askedNow = new Set();
@@ -526,6 +526,8 @@ function stayed(w) {
 }
 /** Lessons are taken back by being marked, and a mark always wins between two devices. So what is wanted again is taught again. */
 const relive = (f, ls) => { const at = Date.now(); f.lessons = [...f.lessons, ...ls.map((l, n) => { const { x, ...y } = l; return { ...y, k: `${l.k.slice(0, l.k.lastIndexOf("|"))}|${at + n}` }; })]; relearn(f); };
+/** The history stops saying so, and what was only ever watched on YouTube leaves it. */
+const quietly = (f, ls) => { const ids = new Set(ls.filter((l) => l.a).map((l) => l.k.split("|")[0])); f.log = f.log.flatMap((l) => (!ids.has(l.item.id) ? [l] : l.did === "Watched on YouTube" ? (release(f, l.item.id), []) : [l.did === "Stayed with" ? { ...l, did: "Played" } : l])); };
 /** Directions that came from nothing but videos since taken back go with them. */
 const prune = (f) => { const ids = new Set(kept(f).map((l) => l.k.split("|")[0])); f.paths = f.paths.filter((p) => !p.grew || (p.of || []).some((id) => ids.has(id))); if (f.open && !f.paths.length) f.paths = seeds(5); };
 /** Put back what one action took out, and leave alone what has come since. */
@@ -534,7 +536,7 @@ const refresh = (f, from) => { if (current !== f) return; const s = app.querySel
 function answer(w, what) {
   const f = byId(w.f); if (!f) return gone();
   if (what === "off") { w.off = true; learning(w, `${esc(f.name)} takes nothing from this one.`); }
-  else if (what === "forget") { edit(f, () => { unlearn(f, w.item, 1, true); prune(f); }); learning(w, "Forgotten."); refresh(f, place(w.a) + 1); }
+  else if (what === "forget") { edit(f, () => { const ls = kept(f).filter((l) => l.k.startsWith(`${w.item.id}|`)); unlearn(f, w.item, 1, true); quietly(f, ls); prune(f); }); learning(w, "Forgotten."); refresh(f, place(w.a) + 1); }
   else if (what === "no") { if (f.open) edit(f, () => { f.auto = -1; }); else watchRule("no"); learning(w, `Then ${esc(f.name)} learns nothing from it.${f.open ? "" : " You will not be asked again."} Algorithm has a switch for each feed.`); }
   else {
     // A feed without a subject sends titles out, which was not what this question was about. It asks for itself.
@@ -688,12 +690,12 @@ async function addChannel(f, u) {
 }
 function algoDialog(f) {
   // A draft: another tab may change the feed while this is open, and closing applies only what was changed here.
-  const pick = (x) => ({ auto: x.auto, ytl: x.ytl || 0, name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), paths: x.paths.map((p) => ({ ...p })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
+  const pick = (x) => ({ auto: x.auto,  name: x.name, query: x.query, more: x.more, less: x.less, dials: { ...x.dials }, src: [...x.src], channels: x.channels.map((c) => ({ ...c })), paths: x.paths.map((p) => ({ ...p })), people: x.people.map((p) => ({ ...p })) }), was = pick(f), now = pick(f), forget = [];
   const chips = (o, of) => Object.entries(o).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 40).map(([t, w]) => `<button class="chip ${w < 0 ? "minus" : ""}" data-forget="${of}" data-key="${esc(t)}" aria-label="Forget ${esc(t)}, which you want ${w < 0 ? "less" : "more"} of">${w < 0 ? "−" : "+"} ${esc(t)}</button>`).join("");
   const n = f.profile.basics, learned = (n ? `<button class="chip" data-forget="basics" data-key="basics" aria-label="Forget that you know the basics here">You know the basics${n < 3 ? `, ${n} of 3 sure` : ""}</button>` : "") + chips(f.profile.by, "by") + chips(f.profile.terms, "terms");
   const d = dialog(`How ${f.name} chooses`, `<p class="lead">This is all of it, and all of it is yours to change.</p>
   <label class="field what">What it should bring you<textarea data-f="query" maxlength="200" rows="2" placeholder="The subject, the level, what to leave out">${esc(f.query)}</textarea></label>${meaning(f) ? `<p class="lead">Read as: ${said(f)}.</p>` : ""}
-  <div class="sec"><div class="swrow"><h4>Learn from what I watch</h4><button class="switch" role="switch" data-auto aria-checked="${f.auto === 1}" aria-label="Learn from what I watch"><i></i></button></div><p class="lead" data-auto-says></p>${f.yt?.key && tube.youtube().connected ? `<div class="swrow" style="margin-top:12px"><h4>And on YouTube, as ${esc(f.yt.name)}</h4><button class="switch" role="switch" data-ytl aria-checked="${f.ytl === 1}" aria-label="Learn from what I watch on YouTube as ${esc(f.yt.name)}"><i></i></button></div><p class="lead">From videos you watch half of there, or ten minutes of a long one, in that channel only. The extension notes them on this computer until you open Tuned here.</p>` : ""}${watchRule() === "all" ? `<p class="lead">New feeds learn from watching too. <button class="inl" data-a="norule">Stop that</button></p>` : ""}${kept(f).length ? `<button class="line" data-a="unwatch" style="margin-top:10px">Forget what it learned from watching</button>` : ""}</div>
+  <div class="sec"><div class="swrow"><h4>Learn from what I watch</h4><button class="switch" role="switch" data-auto aria-checked="${f.auto === 1}" aria-label="Learn from what I watch"><i></i></button></div><p class="lead" data-auto-says></p>${f.yt?.key && tube.youtube().connected ? `<div class="swrow" style="margin-top:12px"><h4>Learn from YouTube itself, as ${esc(f.yt.name)}</h4><button class="switch" role="switch" data-ytl aria-checked="${f.ytl === f.yt.key}" aria-label="Learn from what I watch on YouTube as ${esc(f.yt.name)}"><i></i></button></div><p class="lead">From videos you watch half of there, or ten minutes of a long one, in that channel only, whatever the switch above says. The extension notes them on this computer until you open Tuned here.${f.open ? ` ${AWAY.replace("here", "there")}` : ""}</p>` : ""}${watchRule() === "all" ? `<p class="lead">New feeds learn from watching too. <button class="inl" data-a="norule">Stop that</button></p>` : ""}${kept(f).length ? `<button class="line" data-a="unwatch" style="margin-top:10px">Forget what it learned from watching</button>` : ""}</div>
   ${DIALS.map(([k, n, lo, hi]) => `<label class="dial"><span>${n}</span><output>${f.dials[k]}%</output><input type="range" min="0" max="100" step="5" data-dial="${k}" value="${f.dials[k]}" style="--p:${f.dials[k]}%"><small>${esc(lo)}</small><small>${esc(hi)}</small></label>`).join("")}
   <div class="sec"><h4>YouTube channels</h4><div class="chips" id="chs"></div><form class="row" style="margin-top:10px"><input name="u" placeholder="Channel name or link" aria-label="Add a YouTube channel" autocapitalize="off"><button class="line">Add</button></form><p class="err" role="alert"></p></div>
   <div class="sec"><h4>People and agents</h4><p class="lead">What they choose arrives here when it is about ${esc(f.name)}, and is marked with who chose it.</p><div class="chips" id="ppl"></div><form class="row" data-person style="margin-top:10px"><input name="person" placeholder="@sportstech or a link to a Tuned page" aria-label="Follow a public Tuned feed" autocapitalize="off"><button class="line">Follow</button></form><p class="err" data-person-err role="alert"></p></div>
@@ -715,7 +717,6 @@ function algoDialog(f) {
     const changed = JSON.stringify(now) !== JSON.stringify(was); if (!changed && !forget.length) return;
     const ok = edit(f, () => { for (const k of Object.keys(now)) if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) f[k] = k === "name" ? now.name.trim() || f.name : now[k]; for (const [of, k] of forget) forgetWord(f, of, k); if (f.open && f.query.trim()) f.open = 0; else if (!f.open && !f.query.trim() && was.query.trim() && f.paths.length) { f.open = 1; f.auto = 0; } if (now.query !== was.query || !f.channels.length && was.channels.length) f.asked = now.channels.length ? f.asked : 0; });
     if (!ok) return gone();
-    if (now.ytl !== was.ytl || now.name !== was.name) tube.tellInterests(state.feeds);
     reached("steered"); if (current !== f) return;
     // Only new sources need fetching. Anything else rearranges what is here, around a video that is playing.
     if (["query", "src", "channels", "people", "paths"].some((k) => JSON.stringify(now[k]) !== JSON.stringify(was[k]))) {
@@ -728,8 +729,8 @@ function algoDialog(f) {
   let dead = false;
   d.addEventListener("click", async (e) => { const b = e.target.closest("button"); if (!b) return;
     if (b.dataset.src) { const s = b.dataset.src, y = !now.src.includes(s); now.src = y ? [...now.src, s] : now.src.filter((x) => x !== s); b.setAttribute("aria-pressed", y); }
-    if ("ytl" in b.dataset) { now.ytl = now.ytl ? 0 : 1; b.setAttribute("aria-checked", !!now.ytl); }
-    if ("auto" in b.dataset) { now.auto = now.auto === 1 ? -1 : 1; b.setAttribute("aria-checked", now.auto === 1); says(); }
+    if ("ytl" in b.dataset) { const on = f.ytl !== f.yt?.key; if (!edit(f, () => { f.ytl = on ? f.yt?.key || "" : ""; })) return gone(); b.setAttribute("aria-checked", on); }
+    if ("auto" in b.dataset) { now.auto = was.auto = now.auto === 1 ? -1 : 1; if (!edit(f, () => { f.auto = now.auto; })) return gone(); b.setAttribute("aria-checked", now.auto === 1); says(); }
     if (b.dataset.ch) { now.channels = now.channels.filter((c) => c.id !== b.dataset.ch); chs(); }
     if (b.dataset.path) { now.paths = now.paths.filter((p) => p.q !== b.dataset.path); b.remove(); }
     if (b.dataset.unfollow) { now.people = now.people.filter((p) => p.ref !== b.dataset.unfollow); ppl(); }
@@ -739,7 +740,7 @@ function algoDialog(f) {
     if (a === "dup") { apply(); dead = true; const c = structuredClone(f); c.id = uid(); c.name = `${f.name} 2`; c.color = nextColor(); c.made = Date.now(); c.lessons = f.lessons.map((l) => ({ ...l })); c.pub = null; store.add(c); d.close(); open(c.id); }
     if (a === "norule") { watchRule("no"); b.parentElement.textContent = "New feeds start with this off."; }
     if (a === "unwatch" || a === "reset") { const ls = f.lessons.filter((l) => !l.x && (a === "reset" || l.a)), all = f.paths; let lost = []; dead = true; d.close();
-      const keys = new Set(ls.map((l) => l.k)); if (!edit(f, () => { f.lessons = f.lessons.map((l) => (keys.has(l.k) ? { ...l, x: 1 } : l)); relearn(f); prune(f); lost = all.filter((p) => !f.paths.some((x) => x.q === p.q)); })) return gone();
+      const keys = new Set(ls.map((l) => l.k)); if (!edit(f, () => { f.lessons = f.lessons.map((l) => (keys.has(l.k) ? takenBack(l) : l)); relearn(f); quietly(f, ls); prune(f); lost = all.filter((p) => !f.paths.some((x) => x.q === p.q)); })) return gone();
       const again = () => (current === f ? feedView(f) : 0); again(); return toast(a === "reset" ? `${f.name} starts over` : "Forgotten", () => { edit(f, () => { relive(f, ls); regain(f, lost); }); again(); }); }
     if (a === "del") { if (b.dataset.sure) {
       // Its page would otherwise stay up with nobody left who can take it down.
@@ -834,7 +835,7 @@ function tubeDialog() {
     if ("go" in b.dataset) tube.openAs(pick(e), "/");
     if (b.dataset.unbind) { bind(byId(b.dataset.unbind), null); d.redraw(); }
     if ("connect" in b.dataset) tube.connect();
-    if ("disconnect" in b.dataset) tube.disconnect(); });
+    if ("disconnect" in b.dataset) { for (const f of state.feeds) if (f.ytl) edit(f, () => { f.ytl = ""; }); tube.disconnect(); } });
   d.addEventListener("submit", (e) => { e.preventDefault(); const n = e.target.n.value.trim(); if (!n) return; give(typedChannel(n), "new"); });
   d.addEventListener("close", () => { if (/^#w=/.test(location.hash)) return; if (!current) { if (!picks.length) wall(); } else if (!current.temp) feedView(current, false); });
 }
@@ -990,14 +991,15 @@ function recognise() { for (const f of state.feeds) if (f.yt && !f.yt.key) { con
 tube.whenStayed((stayed, unstayed) => {
   const n = new Map();
   for (const s of stayed) for (const f of state.feeds) {
-    if (f.ytl !== 1 || f.yt?.key !== s.key || kept(f).some((l) => l.k.startsWith(`yt:${s.id}|`))) continue;
+    if (f.away || f.ytl !== s.key || f.yt?.key !== s.key || kept(f).some((l) => l.k.startsWith(`yt:${s.id}|`))) continue;
     const item = store.cleanItem({ id: `yt:${s.id}`, kind: "video", source: "YouTube", title: s.title, url: `https://www.youtube.com/watch?v=${s.id}`, by: s.by, thumb: `https://i.ytimg.com/vi/${s.id}/hqdefault.jpg`, seconds: s.seconds }); if (!item) continue;
-    let new1 = false; if (edit(f, () => { if (f.ytl !== 1 || kept(f).some((l) => l.k.startsWith(`${item.id}|`))) return; new1 = true; learn(f, item, WATCHED, Date.now(), true); if (f.open) f.lessons.at(-1).i = item.title; f.profile.done[item.id] = Date.now(); note(f, item, "Stayed with"); }) && new1) { n.set(f, (n.get(f) || 0) + 1); if (f.open) becomes(f); }
+    let new1 = false; if (edit(f, () => { if (f.ytl !== s.key || f.lessons.some((l) => l.k === `${item.id}|${s.at}`) || kept(f).some((l) => l.k.startsWith(`${item.id}|`))) return; new1 = true; learn(f, item, WATCHED, s.at, true); if (f.open) f.lessons.at(-1).i = item.title; f.profile.done[item.id] = Date.now(); note(f, item, "Watched on YouTube"); }) && new1) { n.set(f, (n.get(f) || 0) + 1); if (f.open) becomes(f); }
   }
-  for (const s of unstayed) for (const f of state.feeds) if (f.yt?.key === s.key && kept(f).some((l) => l.k.startsWith(`yt:${s.id}|`))) edit(f, () => { unlearn(f, { id: `yt:${s.id}` }, 1, true); prune(f); });
+  for (const s of unstayed) for (const f of state.feeds) { const ls = f.yt?.key === s.key ? kept(f).filter((l) => l.k.startsWith(`yt:${s.id}|`) && l.at <= s.at) : []; if (ls.length) edit(f, () => { const ks = new Set(ls.map((l) => l.k)); f.lessons = f.lessons.map((l) => (ks.has(l.k) ? takenBack(l) : l)); relearn(f); quietly(f, ls); prune(f); }); }
   if (n.size) toast([...n].map(([f, k]) => `${f.name} learned from ${k} ${k === 1 ? "video" : "videos"} you watched on YouTube`).join(". "), null, 6000);
   if (n.size && !current && !document.querySelector("dialog[open]")) wall();
 });
+store.whenWritten(() => tube.tellInterests(state.feeds));
 tube.whenKnown(() => { recognise(); tube.tellInterests(state.feeds); document.querySelector("dialog[data-tube-dialog]")?.redraw(); document.querySelector("[data-as]")?.redraw(); channelRow(); });
 if (state.feeds.length) navigator.storage?.persist?.().catch(() => {});
 /** A phone keeps a tab for days, so coming back is noticed whenever the page comes to the front. */

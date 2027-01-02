@@ -51,12 +51,13 @@
   const activeOf = (list) => { const on = list.filter((c) => c.active); return on.length === 1 ? on[0] : null; };
   const videoOf = (href) => { let u; try { u = new URL(href, YT); } catch { return null; } const v = u.pathname === "/watch" ? u.searchParams.get("v") : u.pathname.match(/^\/shorts\/([^/]+)/)?.[1]; return u.origin === YT && /^[\w-]{11}$/.test(v || "") ? v : null; };
   /** The interest a video plainly belongs to when it is not the one that is on, or null. Said only when one other channel's words or makers are in it and
-   *  the channel that is on has none: a wrong hint costs more than none. */
+   *  the channel that is on has none: a wrong hint costs more than none. Words it only learned ("small", "hand") are never enough without one of the subject itself. */
   function belongs(about, interests, key) {
     const t = ` ${String(about).toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ")} `, said = t.split(" ").filter(Boolean);
-    const points = (i) => (i.makers || []).some((m) => m.length > 3 && t.includes(` ${m.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `)) ? 3 : new Set((i.words || []).filter((w) => said.some((s) => s === w || w.length > 3 && s.startsWith(w) && s.length - w.length < 4))).size;
+    const has = (l) => new Set((l || []).filter((w) => said.some((s) => s === w || w.length > 3 && s.startsWith(w) && s.length - w.length < 4)));
+    const points = (i) => (i.makers || []).some((m) => m.length > 3 && t.includes(` ${m.toLowerCase().normalize("NFKD").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `)) ? 3 : ((own, more) => (own >= 2 || own && more >= 2 ? own + more : own ? 1 : more ? 0.5 : 0))(has(i.subject).size, has((i.words || []).filter((w) => !(i.subject || []).includes(w))).size);
     const by = new Map(); for (const i of interests) by.set(i.key, Math.max(by.get(i.key) || 0, points(i)));
-    if (!key || (by.get(key) || 0) > 0) return null;
+    if (!key || (by.get(key) || 0) >= 1) return null;
     const [a, b] = [...by].filter(([k]) => k !== key).sort((x, y) => y[1] - x[1]);
     return a && a[1] >= 2 && a[1] > (b?.[1] || 0) ? a[0] : null;
   }

@@ -45,7 +45,7 @@
     let list; try { list = await read(); } catch { return stuck("YouTube did not say which channels you are signed in to.", to); }
     const c = list.find((x) => x.key === key), now = activeOf(list);
     if (!c) return stuck(`${name} is not among the channels signed in here.`, to);
-    if (now && now.key !== key) note(BACK, { key: now.key, name: label(now), url: place(here()) || "/" });
+    if (now && now.key !== key) note(BACK, { key: now.key, url: place(here()) || "/" });
     if (now?.key === key) {
       if (to !== here()) return location.assign(to);
       if (mine?.key !== key) return location.reload(); // opened in another channel: everything on it is that one's
@@ -130,11 +130,11 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     const other = moved;
     if (lost) { bar.replaceChildren(h("button", { className: "pill warn", onclick: () => location.assign(picker(here())) }, h("span", {}, "Channel unknown"), h("small", {}, "See your channels on YouTube"))); bar.hidden = false; return; }
     if (!mine || channels.length < 2) { bar.hidden = true; return; }
-    const back = noted(BACK), kids = [];
+    const back = noted(BACK), home = back && channels.find((c) => c.key === back.key), kids = [];
     if (other) kids.push(h("button", { className: "pill warn", onclick: () => go(mine.key, here(), label(mine)) }, h("span", {}, `YouTube is now on ${label(other)}`), h("small", {}, `Switch back to ${label(mine)}`)));
     else {
-      kids.push(h("button", { className: "pill", "aria-label": `Watching in ${label(mine)}. Switch channel`, title: "Alt+W", style: `--c:${color(mine)}`, onclick: () => panel(videoOf(location.href) ? here() : null) }, h("i", { className: "dot" }), h("span", {}, label(mine))));
-      if (back && back.key !== mine.key) kids.push(h("button", { className: "pill", onclick: () => { note(BACK, null); go(back.key, back.url, back.name); } }, h("span", {}, `← Back to ${back.name}`)));
+      kids.push(h("button", { className: "pill", "aria-label": `Watching in ${label(mine)}. Switch channel`, title: "Alt+W", style: `--c:${color(mine)}`, onclick: () => panel(videoOf(location.href) ? here() : null) }, h("i", { className: "dot" }), h("span", {}, `Watching as ${label(mine)}`), h("small", {}, "Switch")));
+      if (home && back.key !== mine.key) kids.push(h("button", { className: "pill", onclick: () => { note(BACK, null); go(back.key, back.url, label(home)); } }, h("span", {}, `← Back to ${label(home)}`)));
     }
     bar.replaceChildren(...kids); bar.hidden = false;
   }
@@ -142,13 +142,17 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   // ---------- what somebody stays with, for the feeds they said may learn from it ----------
   // Nothing is noted unless a feed on Tuned was told, by name, to learn from the channel that is on. It stays on this computer until the Tuned page takes it.
   const learns = () => !!mine && !moved && !holding && feedsOf(mine.key).some((i) => i.learn);
-  let at = { id: "", last: 0, secs: new Set(), done: false };
+  let at = { id: "", last: 0, when: 0, secs: new Set(), done: false }, loaded = 0;
+  // YouTube changes the address before the picture. Until the next video has loaded, the old one is still playing and counts for nothing.
+  for (const e of ["loadstart", "emptied", "loadedmetadata"]) document.addEventListener(e, (x) => { if (x.target instanceof HTMLVideoElement && !x.target.closest(PREVIEW)) loaded = Date.now(); }, true);
   document.addEventListener("timeupdate", (e) => {
-    const v = e.target; if (!(v instanceof HTMLVideoElement) || v.closest(PREVIEW) || v.closest(".ad-showing") || !learns()) return;
+    const v = e.target; if (!e.isTrusted || !(v instanceof HTMLVideoElement) || v.closest(PREVIEW) || v.closest(".ad-showing") || !learns()) return;
     const id = videoOf(location.href); if (!id || !Number.isFinite(v.duration) || v.duration <= 0) return;
-    if (at.id !== id) at = { id, last: v.currentTime, secs: new Set(), done: false };
-    const d = v.currentTime - at.last; if (d > 0 && d < 3) for (let t = Math.floor(at.last); t < v.currentTime; t++) at.secs.add(t); at.last = v.currentTime;
-    if (at.done || at.secs.size < Math.min(v.duration / 2, 600)) return; at.done = true; stayed(id, v.duration);
+    if (at.id !== id) at = { id, since: at.id ? Date.now() - 1500 : 0, last: v.currentTime, when: Date.now(), secs: new Set(), done: false };
+    if (loaded < at.since) { at.last = v.currentTime; return; }
+    // No faster than a clock: dragging along the bar is not watching.
+    const d = v.currentTime - at.last, real = (Date.now() - at.when) / 1000; at.when = Date.now(); if (!v.seeking && d > 0 && d < 3 && d < real * v.playbackRate * 1.2 + 0.3) for (let t = Math.floor(at.last); t < v.currentTime; t++) at.secs.add(t); at.last = v.currentTime;
+    if (at.done || at.secs.size < Math.min(Math.max(v.duration / 2, 5), 600)) return; at.done = true; stayed(id, v.duration);
   }, true);
   async function stayed(id, seconds) {
     const key = mine.key;
@@ -162,7 +166,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   /** Said where it happens, and taken back there. */
   let fading;
   function flash(names, id, key) {
-    const p = h("div", { className: "pill", role: "status" }, h("span", {}, `${names} learned from this`), h("button", { onclick: async () => { const l = (await keep.get(["stayed", "unstayed"])); await keep.set({ stayed: (l.stayed || []).filter((s) => s.id !== id || s.key !== key), unstayed: [...(l.unstayed || []), { id, key }].slice(-200) }); p.replaceChildren(h("span", {}, "Forgotten")); } }, "Forget it"));
+    const p = h("div", { className: "pill", role: "status" }, h("span", {}, `${names} learned from this`), h("button", { onclick: async () => { const l = (await keep.get(["connected", "stayed", "unstayed"])); if (!l.connected) return told.replaceChildren(); await keep.set({ stayed: (l.stayed || []).filter((s) => s.id !== id || s.key !== key), unstayed: [...(l.unstayed || []), { id, key, at: Date.now() }].slice(-200) }); p.replaceChildren(h("span", {}, "Forgotten")); } }, "Forget it"));
     told.replaceChildren(p); clearTimeout(fading); fading = setTimeout(() => told.replaceChildren(), 12000);
   }
 
@@ -179,7 +183,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   const CARD = "ytd-rich-item-renderer,ytd-video-renderer,ytd-compact-video-renderer,ytd-grid-video-renderer,yt-lockup-view-model,ytd-playlist-video-renderer";
   function hint(a) {
     const card = a.closest(CARD) || a, key = mine && !moved ? belongs(`${card.textContent.slice(0, 600)} ${a.getAttribute("aria-label") || ""} ${a.title || ""}`, interests, mine.key) : null;
-    meant = channels.find((c) => c.key === key) || null; grab.textContent = meant ? `Watch in ${label(meant)}` : "Watch in…"; grab.classList.toggle("meant", !!meant); grab.style.setProperty("--c", meant ? color(meant) : "");
+    meant = channels.find((c) => c.key === key) || null; grab.textContent = meant ? `Switch to ${label(meant)}?` : "Watch in…"; grab.title = meant ? `Changes YouTube to ${label(meant)} in every tab, and opens this there` : ""; grab.classList.toggle("meant", !!meant); grab.style.setProperty("--c", meant ? color(meant) : "");
   }
   addEventListener("scroll", () => { grab.hidden = true; }, { passive: true, capture: true });
   grab.addEventListener("pointerenter", () => document.querySelectorAll(PREVIEW).forEach((p) => p.querySelectorAll("video").forEach((v) => v.pause())));
@@ -190,7 +194,7 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   chrome.storage.onChanged.addListener((c, area) => {
     if (area !== "local") return;
     if (c.interests) interests = c.interests.newValue || [];
-    if (c.connected && !c.connected.newValue) { channels = []; mine = moved = null; lost = false; release(false); return paint(); }
+    if (c.connected && !c.connected.newValue) { channels = []; mine = moved = null; lost = false; note(BACK, null); told.replaceChildren(); grab.hidden = true; release(false); return paint(); }
     if (c.active?.newValue && mine) { const now = c.active.newValue; moved = now === mine.key ? null : channels.find((x) => x.key === now) || null; holding = !!moved; if (!moved) cover(null); }
     if (c.interests || c.active) paint();
   });
