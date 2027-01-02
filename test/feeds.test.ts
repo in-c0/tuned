@@ -10,7 +10,8 @@ import worker from "../src/index";
 import { cleanChannels, cleanQuery, parseChannel } from "../src/discover";
 import { INTERESTS, lookup } from "../src/catalog";
 import { channelsFor, connection, underDailyLimit } from "../src/interest-channels";
-import { letters, question, withFit } from "../src/fit";
+import { inOrder, plainRead } from "../src/standard";
+import { AT_ONCE, letters, likely, question, withFit } from "../src/fit";
 import { nameOf } from "../src/people";
 import { graded, unpack } from "../src/fit";
 import { isSentence, parseIntent } from "../src/intent";
@@ -102,6 +103,13 @@ describe("every item is read against the interest, whoever made it", () => {
   it("reads letters however the model spaces them, and only for numbers it was given", () => {
     expect([...letters("0 a cat A\n1: cars X\n2. N\n3 who knows U.\n4 a thing a\n77 far A\n1 again A", 5)]).toEqual([[0, 2], [1, 0], [2, 1], [3, 3]]);
   });
+  it("reads the likeliest first, and once enough fit only what has just come out", async () => {
+    const asked: string[] = []; const AI = ai((u) => { asked.push(...[...u.matchAll(/^\d+\. (.*)$/gm)].map((m) => JSON.parse(m[1]).title)); return [...u.matchAll(/^(\d+)\. /gm)].map((m) => `${m[1]} thing A`).join("\n"); });
+    const many = [...Array.from({ length: 200 }, (_, i) => item(`yt:o${i}`, `Something else ${i}`, { at: "2020-01-01T00:00:00Z" })), ...Array.from({ length: 30 }, (_, i) => item(`yt:k${i}`, `Kayak roll lesson ${i}`, { at: "2020-01-01T00:00:00Z" }))] as any[];
+    const a = await all("kayak rolling", many, AI); await Promise.all(a.later); expect(asked).toHaveLength(AT_ONCE); expect(asked.filter((t) => t.startsWith("Kayak"))).toHaveLength(30);
+    asked.length = 0; const fresh = item("yt:new", "Kayak today", { at: new Date().toISOString() }) as any, b = await all("kayak rolling", [...many, fresh], AI); await Promise.all(b.later); expect(asked).toEqual(["Kayak today"]);
+  });
+  it("counts a maker's other titles for one that says little", () => { const l = likely("cello lessons", [item("1", "Episode 4", { by: "Anna" }), item("2", "Episode 5", { by: "Bo" }), item("3", "Cello bow hold lesson", { by: "Bo" })] as any[]); expect(l.map((i) => i.id)).toEqual(["3", "2", "1"]); });
   it("asks once, keeps the verdicts, and asks again only about what was skipped", async () => {
     calls.n = 0; const AI = ai((u) => [...u.matchAll(/^(\d+)\. /gm)].map((m) => +m[1]).filter((n) => n !== 3 || calls.n > 1).map((n) => `${n} thing ${n % 2 ? "X" : "A"}`).join("\n"));
     const a = await all("electric eels", found(6), AI); await Promise.all(a.later);
@@ -209,6 +217,29 @@ describe("a feed grows along what its owner keeps", () => {
     expect(f.paths).toHaveLength(1); expect(f.paths[0].channels).toHaveLength(1);
     expect(rank(f, [item("a", "Rate codes", { fit: 2, path: "Neural coding" })], NOW)[0].why.join()).toContain("about Neural coding, which you added");
     expect((portable(f) as any).paths).toEqual([{ q: "how neurons encode information, advanced", label: "Neural coding" }]); expect(JSON.stringify(portable(f))).not.toContain("grown");
+  });
+});
+
+describe("when there is no model time left", () => {
+  it("reads a sentence by rules: what it wants, what it rules out, its level", () => {
+    expect(plainRead("Hand tool woodworking, no power tools")).toMatchObject({ subject: "hand tool woodworking", without: "power tools", level: "any" });
+    expect(plainRead("graduate level talks on topological order, not popular science").level).toBe("deep"); expect(plainRead("getting into classical music at 52").level).toBe("new");
+    expect(plainRead("조용한 시계 수리 영상, 광고 없는 것").subject).toContain("시계");
+  });
+  it("puts the wish first, lets a maker's other titles speak, drops the unrelated and the ruled out, and no maker fills it", () => {
+    const l = inOrder(plainRead("hand plane woodworking, no power tools"), [item("x", "Cat video", { by: "C" }), item("p", "Power tools for woodworking", { by: "P" }), item("e", "Episode 12", { by: "W" }), ...Array.from({ length: 9 }, (_, n) => item(`w${n}`, `Hand plane woodworking ${n}`, { by: "W" })), item("o", "Sharpening a hand plane", { by: "O" })] as any[], 50);
+    expect(l.filter((i) => i.by === "W")).toHaveLength(5); expect(l.map((i) => i.id)).toContain("o"); expect(l.map((i) => i.id)).not.toContain("x"); expect(l.map((i) => i.id)).not.toContain("p");
+  });
+  it("still answers a new sentence, and answers it properly once there is a model again", async () => {
+    const q = "slow kiln firing by potters, no factories", real = globalThis.fetch, asked: string[] = [];
+    globalThis.fetch = (async (u: any) => { const url = new URL(String(u?.url ?? u)); asked.push(url.pathname); return Response.json(url.pathname.endsWith("/search") ? { items: Array.from({ length: 20 }, (_, n) => ({ id: { videoId: `kiln${String(n).padStart(7, "0")}` } })) } : { items: (url.searchParams.get("id") ?? "").split(",").map((id, n) => ({ id, snippet: { channelId: `UC${String(n % 4).repeat(22)}`, title: n === 3 ? "Inside factories: kiln firing" : `Kiln firing with a potter ${n}`, channelTitle: `Potter ${n % 4}`, publishedAt: "2024-01-01T00:00:00Z" }, contentDetails: { duration: "PT9M" }, statistics: {} })) }); }) as typeof fetch;
+    try {
+      const gone = { run: async () => { throw new Error("today's free model allowance is used up"); } }, e = { ...env, AI: gone, YOUTUBE_API_KEY: "k", PER_ADDRESS: undefined } as any, a = await channelsFor(q, e);
+      expect(a.by).toBe("standard"); expect(a.channels.length).toBeGreaterThan(1); const searched = asked.filter((p) => p.endsWith("/search")).length; expect(searched).toBe(1);
+      expect((await channelsFor(q, e)).by).toBe("standard"); expect(asked.filter((p) => p.endsWith("/search")).length).toBe(1);
+      const back = { run: async (_: string, i: any) => ({ response: i.messages[1].content.includes("searches:") ? '{"name":"Kiln firing","subject":"kiln firing","level":"any","keep":"slow","without":"factories","searches":["kiln firing potter","wood kiln firing"]}' : [...i.messages[1].content.matchAll(/^(\d+)\. /gm)].map((m: any) => `${m[1]} kiln firing A8`).join("\n") }) };
+      const b = await channelsFor(q, { ...e, AI: back }); expect(b.by).toBe("model"); expect(b.intent?.subject).toBe("kiln firing");
+    } finally { globalThis.fetch = real; }
   });
 });
 

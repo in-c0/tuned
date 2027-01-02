@@ -13,10 +13,10 @@ import type { AiRunner } from "./context";
 import { lookup } from "./catalog";
 import { unxml } from "./discover";
 import { intentOf, isSentence, type Intent } from "./intent";
-import { deepen, maySearch, pooled } from "./pool";
+import { deepen, maySearch, pooled, standard } from "./pool";
 
 export type Channel = { id: string; name: string };
-export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy"; near?: string; looked?: Looked; thin?: true; intent?: Read };
+export type Answer = { channels: Channel[]; by: "list" | "model" | "none" | "busy" | "standard"; near?: string; looked?: Looked; thin?: true; intent?: Read };
 /** What a person is shown of how their sentence was read. The searches stay here. */
 export type Read = Omit<Intent, "searches">;
 export const shown = ({ searches: _, ...i }: Intent): Read => i;
@@ -237,15 +237,20 @@ async function propose(q: string, env: Env, looked_: Looked): Promise<Channel[]>
 export async function channelsFor(q: string, env: Env, address = "", seen: (name: string) => void = () => {}, later: (p: Promise<unknown>) => void = () => {}): Promise<Answer> {
   if (isSentence(q) && !lookup(q.toLowerCase()).exact) {
     const had = await pooled(q, env.DB), known = await intentOf(q, env, false);
-    if (had && known && !had.old) return { channels: had.channels, by: "model", intent: shown(known) };
+    if (had && known && !had.old && !had.standard) return { channels: had.channels, by: "model", intent: shown(known) };
     // Reading a sentence and searching for it count as one new interest, like any other.
     let may = true;
     try { await ensure(env.DB); may = !(env.PER_ADDRESS && !(await env.PER_ADDRESS.limit({ key: `look:${address}` })).success) && (!address || await underDailyLimit(env.DB, `look:${address}`, MAX_LOOKUPS_PER_ADDRESS)) && await mayAsk(env.DB); } catch { may = false; }
-    if (!may) { seen("interest_limited"); return { channels: had?.channels ?? [], by: had ? "model" : "busy", ...(known ? { intent: shown(known) } : {}) }; }
+    if (!may) { seen("interest_limited"); return { channels: had?.channels ?? [], by: had ? had.standard ? "standard" : "model" : "busy", ...(known ? { intent: shown(known) } : {}) }; }
     const intent = known ?? await intentOf(q, env);
+    if (!intent) {
+      // No model today. One made earlier without it is as good as another.
+      const pool = had && !had.old ? had : await standard(q, env, seen);
+      if (pool) return { channels: pool.channels, by: pool.standard ? "standard" : "model" };
+    }
     if (intent) {
       const pool = await deepen(q, intent, env, address, later, seen, () => recall(intent.subject, env).catch(() => [])) ?? had;
-      if (pool && (pool.channels.length || pool.items.length)) return { channels: pool.channels, by: "model", intent: shown(intent) };
+      if (pool && (pool.channels.length || pool.items.length)) return { channels: pool.channels, by: pool.standard ? "standard" : "model", intent: shown(intent) };
       // No search today: makers from memory, for the subject in the field's own words.
       const plain = await plainChannels(intent.subject, env, "", seen);
       return { ...plain, intent: shown(intent) };

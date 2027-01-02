@@ -22,6 +22,7 @@ import type { AiRunner } from "./context";
 import { withFit } from "./fit";
 import { intentOf, isSentence, nextFor } from "./intent";
 import { plainSearch, pooled } from "./pool";
+import { inOrder, plainRead } from "./standard";
 import { TYPED } from "./bench-searches";
 
 export type Found = {
@@ -200,7 +201,9 @@ discover.get("/", async (c) => {
   else {
     const about = (await intentOf(q, c.env, false))?.subject ?? q;
     const run: Record<Source, () => Promise<Found[]>> = {
-      youtube: async () => { const [now, best] = await Promise.all([youtube(channels, c.env.DB), isSentence(q) ? pooled(q, c.env.DB) : null]); return [...now, ...(best?.items ?? [])]; },
+      youtube: async () => { const [now, best] = await Promise.all([youtube(channels, c.env.DB), isSentence(q) ? pooled(q, c.env.DB) : null]); // Put together without a model, newest uploads of its makers would come in unread. The words decide about them too.
+        if (best?.standard) return inOrder((await intentOf(q, c.env, false)) ?? plainRead(q), [...best.items, ...now.filter((n) => !best.items.some((b) => b.id === n.id))], 60, 6);
+        return [...now, ...(best?.items ?? [])]; },
       shorts: () => shorts(channels),
       code: () => (q ? code(about) : Promise.resolve([])),
       discussions: () => (q ? discussions(about) : Promise.resolve([])),

@@ -8,6 +8,7 @@ import type { AiRunner } from "./context";
 import type { Found } from "./discover";
 import type { Intent } from "./intent";
 import { withFit } from "./fit";
+import { inOrder, plainRead } from "./standard";
 import type { Channel } from "./interest-channels";
 import { ALL, PLENTY, SOME, api, clean, closest, fromShelf, listOf, spend, sweepShelf } from "./shelf";
 
@@ -15,7 +16,8 @@ type Env = { DB: D1Database; AI?: AiRunner; YOUTUBE_API_KEY?: string };
 const KEEP = 220, DAYS = 14, MOST = 125;
 /** So many titles on the shelf with the subject's own words in them, and no search is needed. */
 const ENOUGH = 60;
-type Pool = { items: Found[]; channels: Channel[] };
+/** `standard`: put together without a model, so it is made again as soon as there is one. */
+type Pool = { items: Found[]; channels: Channel[]; standard?: 1 };
 
 let ready: Promise<unknown> | null = null;
 const ensure = (db: D1Database) => (ready ??= db.prepare("CREATE TABLE IF NOT EXISTS interest_pool (phrase TEXT PRIMARY KEY, pool TEXT NOT NULL, made_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')))").run().catch((e) => { ready = null; throw e; }));
@@ -80,6 +82,26 @@ export async function plainSearch(q: string, env: Env): Promise<Found[] | null> 
   } catch { return null; }
 }
 
+/** Without a model: one search in the sentence's own words, or only the shelf, in the order of its words. */
+const FIRST = 60;
+async function keepStandard(q: string, read: Intent, raw: Made[], db: D1Database): Promise<Pool | null> {
+  const best = inOrder(read, raw, FIRST), n = new Map<string, number>(); for (const i of best.slice(0, 40)) n.set(i.channel, (n.get(i.channel) ?? 0) + 1);
+  if (!best.length) return null;
+  const channels = [...n].filter(([, k]) => k > 1).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([id]) => ({ id, name: best.find((i) => i.channel === id)!.by }));
+  const pool: Pool = { channels, items: best.map(({ channel: _, ...i }) => i), standard: 1 };
+  await db.prepare("INSERT OR REPLACE INTO interest_pool (phrase, pool) VALUES (?, ?)").bind(keyOf(q), JSON.stringify(pool)).run();
+  return pool;
+}
+export async function standard(q: string, env: Env, seen: (name: string) => void): Promise<Pool | null> {
+  const key = env.YOUTUBE_API_KEY; if (!key) return null;
+  try {
+    await ensure(env.DB); const read = plainRead(q), shelf = await fromShelf(read.subject, "", env.DB, 75).catch(() => ({ ids: [] as string[], strong: 0 }));
+    const found = (await spend(env.DB, 100, SOME)) ? ((await api("search", { part: "id", type: "video", maxResults: "50", safeSearch: "moderate", q: read.searches[0], fields: "items/id/videoId" }, key).catch(() => ({}))).items ?? []).map((i: any) => String(i.id?.videoId ?? "")).filter((v: string) => /^[\w-]{11}$/.test(v)) as string[] : [];
+    const ids = [...new Set([...found, ...shelf.ids])]; if (!ids.length || !(await spend(env.DB, Math.ceil(ids.length / 50), ALL))) return null;
+    seen("pool_standard"); return await keepStandard(q, read, await details(ids, key), env.DB);
+  } catch (e) { console.error("standard", String((e as Error)?.message ?? e)); return null; }
+}
+
 /** Null when it could not look. */
 export async function deepen(q: string, intent: Intent, env: Env, address: string, later: (p: Promise<unknown>) => void, seen: (name: string) => void, fromMemory: () => Promise<Channel[]>): Promise<Pool | null> {
   const key = env.YOUTUBE_API_KEY;
@@ -105,16 +127,18 @@ export async function deepen(q: string, intent: Intent, env: Env, address: strin
     const raw = await look(ids); if (!raw.length) { seen("pool_failed"); return null; }
     // Half of them read is enough to begin with; the rest is ready by the next look.
     const all = await read(raw, 14_000, 50), channels = makers(all);
+    // The reading did not happen at all, so the words decide for now.
+    if (!all.some((i) => i.fit !== undefined)) { seen("pool_standard"); return await keepStandard(q, intent, raw, env.DB); }
     const save = (items: Made[]) => env.DB.prepare("INSERT OR REPLACE INTO interest_pool (phrase, pool) VALUES (?, ?)").bind(keyOf(q), JSON.stringify({ channels: makers(items), items: items.filter((i) => i.fit !== 0).sort((a, b) => (b.fit === 2 ? 10 + (b.worth ?? 5) : 0) - (a.fit === 2 ? 10 + (a.worth ?? 5) : 0)).slice(0, KEEP).map(({ channel: _, fit: __, worth: ___, ...i }) => i) })).run();
     await save(all);
     later((async () => {
-      const first = await read(raw, 25_000), good = first.filter((i) => i.fit === 2 && (i.worth ?? 0) >= 7).length, had = new Set(ids);
+      const first = all.filter((i) => i.fit === 2).length >= 25 ? all : await read(raw, 25_000), good = first.filter((i) => i.fit === 2 && (i.worth ?? 0) >= 7).length, had = new Set(ids);
       // The shelf promised more than it held: now it is worth a search.
       const more = !searched && good < 20 && await spend(env.DB, 100, SOME) ? mix(await search(intent.searches.slice(0, 1)), 50, had) : [];
       more.forEach((v) => had.add(v));
       // Who teaches it well has taught more of it than a search shows. This also puts them on the shelf for the next person.
       const extra = [...more, ...(await fromLists(makers(first).slice(0, 6), intent, env, key, 100 - more.length, had))];
-      await save([...first, ...(await read(await look(extra), 25_000))]);
+      await save([...first, ...(good < 20 ? await read(await look(extra), 25_000) : await look(extra))]);
     })().catch((e) => console.error("pool", String((e as Error)?.message ?? e))));
     return { channels, items: all };
   } catch (e) { seen("pool_failed"); console.error("pool", String((e as Error)?.message ?? e)); return null; }

@@ -91,16 +91,35 @@ async function read(q: string, items: Found[], env: Env, sentence: boolean): Pro
   return [...said].map(([n, f]) => [items[n].id, f]);
 }
 
+/** Which to read first, when not all can be: those whose title and first words, or whose maker's other titles, speak of the wish. Costs nothing. On five
+ *  sentences whose items had all been read, the first 50 held 17 to 42 of the good ones where chance gives 8 to 38 (loops/direction/cost-1.md). */
+const plain = (s: string) => (s.toLowerCase().normalize("NFKD").match(/[\p{L}\p{N}]{3,}/gu) ?? []).map((w) => w.replace(/(ings?|ies|es|s|ed)$/u, ""));
+const DULL = new Set(["the", "and", "for", "with", "from", "that", "this", "who", "what", "how", "not", "without", "only", "about", "video", "are", "you"]);
+export function likely<T extends { title: string; text: string; by: string }>(wish: string, items: T[]): T[] {
+  const want = new Set(plain(wish).filter((w) => w.length > 2 && !DULL.has(w))), hits = (s: string) => new Set(plain(s).filter((w) => want.has(w))).size;
+  const own = new Map(items.map((i) => [i, hits(i.title) + 0.4 * hits(i.text)])), by = new Map<string, number[]>();
+  for (const i of items) by.set(i.by, [...(by.get(i.by) ?? []), own.get(i)!]);
+  const mean = new Map([...by].map(([k, v]) => [k, v.reduce((a, b) => a + b, 0) / v.length])), score = (i: T) => own.get(i)! + mean.get(i.by)!;
+  return [...items].sort((a, b) => score(b) - score(a));
+}
+/** The whole account has one free allowance of model time a day, and reading everything found for one new sentence took about a ninth of Tuned's share
+ *  (loops/direction/cost-1.md). So the likeliest are read until there is enough to fill some pages, and after that only what has just come out. */
+export const AT_ONCE = 50, PLENTY_READ = 25, NEWS = 25;
+function worthReading(unread: Found[], fitting: number, wish: string): Found[] {
+  if (fitting < PLENTY_READ) return likely(wish, unread).slice(0, AT_ONCE);
+  const week = Date.now() - 7 * 864e5; return likely(wish, unread.filter((i) => Date.parse(i.at) > week)).slice(0, NEWS);
+}
+
 /** Add a verdict to every item that has one by the time `wait` is over. What is still being read then is
  *  finished in the background (`later`), for the next request. */
 export async function withFit(q: string, items: Found[], env: Env, address: string, wait: number, later: (p: Promise<unknown>) => void, seen: (name: string) => void = () => {}, enough = Infinity): Promise<{ items: Found[]; judging: number }> {
   if (!q || !items.length) return { items, judging: 0 };
-  const sentence = !!(await intentOf(q, env)), interest = `${sentence ? "s2" : V}|${q.toLowerCase()}`;
+  const meant = await intentOf(q, env), sentence = !!meant, interest = `${sentence ? "s2" : V}|${q.toLowerCase()}`;
   let fits = new Map<string, number>(), judging = 0;
   try {
     await ensure(env.DB);
     fits = await known(env.DB, interest, items.map((i) => i.id));
-    const unread = items.filter((i) => !fits.has(i.id)), groups = chunks(unread, GROUP);
+    const unread = worthReading(items.filter((i) => !fits.has(i.id)), items.filter((i) => (fits.get(i.id) ?? 0) % 10 === 2).length, meant ? [meant.subject, meant.keep, ...meant.searches].join(" ") : q), groups = chunks(unread, GROUP);
     if (groups.length && env.AI) {
       if (address && !(await underDailyLimit(env.DB, `fit:${address}`, MAX_READS_PER_ADDRESS, groups.length))) seen("fit_limited");
       else if (!(await underDailyLimit(env.DB, "fit", MAX_GROUPS_PER_DAY, groups.length))) seen("fit_capped");
@@ -121,7 +140,9 @@ export async function withFit(q: string, items: Found[], env: Env, address: stri
       }
     }
   } catch (e) { console.error("fit", String((e as Error)?.message ?? e)); }
-  return { items: items.map((i) => (fits.has(i.id) ? { ...i, ...unpack(fits.get(i.id)!) } : i)), judging };
+  const read1 = items.map((i) => (fits.has(i.id) ? { ...i, ...unpack(fits.get(i.id)!) } : i));
+  // For a sentence, what nobody read is left out as soon as there is something that was: it would be shown as if it fitted.
+  return { items: sentence && read1.filter((i) => (i as { fit?: Fit }).fit === 2).length >= 12 ? read1.filter((i) => (i as { fit?: Fit }).fit !== undefined) : read1, judging };
 }
 
 /** Called by the cron. An old verdict is not wrong, only unused; reading it again costs a fraction of a cent. */

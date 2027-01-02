@@ -83,6 +83,9 @@ function understand(f, intent) {
     if (intent.level === "deep" && !f.src.includes("papers") && !f.set.src) f.src = [...f.src, "papers"];
   }, true);
 }
+/** When the day's model time begins again: midnight UTC. */
+const nextTurn = () => (Math.floor(Date.now() / 864e5) + 1) * 864e5;
+const plainly = (f) => `Found by its words alone: today’s closer reading is used up, so some of it will miss the point. From ${new Date(nextTurn()).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} it is read properly, by itself.`;
 /** Makers its owner brought stay, and those found for it come beside them. */
 const beside = (f, found) => { const own = f.channels.filter((c) => c.own); return [...own, ...found.filter((c) => !own.some((o) => o.id === c.id))].slice(0, Math.max(10, own.length)); };
 async function equip(f) {
@@ -98,6 +101,9 @@ async function equip(f) {
     if (channels.length) edit(f, () => { f.channels = beside(f, channels); f.loan = 1; }, true);
     return;
   }
+  // No model time left today: found by its words, which is weaker. Used now, asked for again after the day turns, and said on the page.
+  if (by === "standard") { unsure.delete(f.id); edit(f, () => { f.channels = beside(f, channels); f.loan = 1; f.plain = Date.now(); f.asked = nextTurn() - 6 * 36e5; }, true); return; }
+  if (f.plain) edit(f, () => { delete f.plain; }, true);
   unsure.delete(f.id); if (near) nearly.set(f.id, near);
   // Too few to stand for good: kept as a loan, and asked for again another day.
   edit(f, () => { if (channels.length || !f.loan) f.channels = beside(f, channels); if (thin && channels.length) f.loan = 1; else delete f.loan; f.asked = Date.now(); }, true);
@@ -312,7 +318,7 @@ async function feedView(f, focus = true) {
   if (mine !== token) return;
   data = got; list().innerHTML = ""; list().removeAttribute("aria-busy");
   if (f.name !== app.querySelector(".head .nm").textContent) { nameOn(f.name); document.title = `${f.name} — Tuned`; const z = app.querySelector(".zap [aria-current=true]"); if (z) z.textContent = f.name; }
-  app.querySelector(".status").innerHTML = f.open ? grownInto(f) : meaning(f) ? `Looking for ${said(f)}. ${f.temp ? "" : `<button class="inl" data-algo>Not quite?</button>`}` : nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : f.loan && f.asked && f.channels.length ? `We found only ${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"} for this, so some videos may be near it rather than about it. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
+  app.querySelector(".status").innerHTML = f.open ? grownInto(f) : f.plain ? plainly(f) : meaning(f) ? `Looking for ${said(f)}. ${f.temp ? "" : `<button class="inl" data-algo>Not quite?</button>`}` : nearly.has(f.id) && f.channels.length ? `Built from ${esc(nearly.get(f.id))} channels. Add your own in Algorithm.` : f.loan && f.asked && f.channels.length ? `We found only ${f.channels.length} ${f.channels.length === 1 ? "channel" : "channels"} for this, so some videos may be near it rather than about it. Add your own in Algorithm.` : asking && f.channels.length ? `Built from ${f.channels.slice(0, 3).map((c) => esc(c.name)).join(", ")}${f.channels.length > 3 ? ` and ${f.channels.length - 3} more` : ""}.${f.temp ? "" : " Change them in Algorithm."}` : "";
   draw();
   // Some of it was still being read. Once that is done, take out what turned out to be about something else.
   if (got.judging) setTimeout(async () => { try { const more = await load(f); if (mine !== token || !data || kind === "seen") return; data = more; draw(scrollY < 200 ? 0 : [...list().children].filter((a) => a.getBoundingClientRect().top < innerHeight).length); } catch { /* the page as it is */ } }, 6000);
@@ -355,7 +361,7 @@ function draw(keep = 0) {
   for (const a of want) { while (cursor && !wanted.has(cursor)) cursor = cursor.nextElementSibling; if (a === cursor) cursor = cursor.nextElementSibling; else if (a === playing) { while (cursor && cursor !== a) { const x = cursor; cursor = cursor.nextElementSibling; box.append(x); } cursor = a.nextElementSibling; } else box.insertBefore(a, cursor); }
   const down = data.sources.filter((s) => !s.ok).map((s) => (s.name === "people" ? "The people you follow here" : SRC.find((x) => x[0] === s.name)?.[1] || s.name)), foot = [];
   if (all.length + above.length > want.length) foot.push(`<button class="line" data-more>Show more</button>`);
-  const nobody = !f.channels.length && f.src.includes("youtube") && !f.temp && !f.open;
+  const nobody = !f.channels.length && f.src.includes("youtube") && !f.temp && !f.open && !f.plain;
   const empty = !want.some((a) => a !== pin);
   if (empty && !nobody) foot.push(down.length && !data.items.length ? `<p class="msg"><b>Nothing came back just now.</b> Your feed is safe. <button class="line" data-again>Try again</button></p>` : emptyMessage(f));
   document.getElementById("ask").innerHTML = nobody && kind !== "listen" && kind !== "read" && !data.items.some((i) => i.kind === "video") ? askForChannel(f, want.length) : couldGrow(f) ? growCard(f) : "";
