@@ -34,6 +34,16 @@ describe("the channels this browser is signed in to", () => {
   it("finds nothing in an answer it does not understand", () => { expect(core.parse(answer({ somethingNew: [1, null] }))).toEqual([]); });
 });
 
+describe("a video for another channel", () => {
+  const A = "a".repeat(24), B = "b".repeat(24), C = "c".repeat(24), is = [{ key: A, words: ["quantum", "physic"], makers: ["Sixty Symbols"] }, { key: B, words: ["interior", "design", "apartment"], makers: ["NEVER TOO SMALL"] }, { key: C, words: ["design", "font"], makers: [] }];
+  const b = (s: string, key = A) => (core as any).belongs(s, is, key);
+  it("is named when it is plainly for one of them", () => { expect(b("Interior design for a small apartment")).toBe(B); expect(b("Tokyo loft, 30 sqm · Never Too Small")).toBe(B); });
+  it("is left alone when it is for the channel that is on, for nobody, or not clear", () => {
+    expect(b("Quantum apartment interior")).toBeNull(); expect(b("My cat falls asleep")).toBeNull(); expect(b("A design")).toBeNull(); expect(b("Interior design", "")).toBeNull(); expect(b("Design a font")).toBe(C); expect(b("Design")).toBeNull();
+  });
+  it("does not take a word inside another for it", () => { expect(b("Fontaine designates interiority")).toBeNull(); });
+});
+
 describe("where a switch may lead", () => {
   it("stops where nothing can play, so the channel is checked first", () => {
     const u = new URL(core.door("/signin?authuser=0&pageid=222&next=%2F")!);

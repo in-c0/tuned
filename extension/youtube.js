@@ -5,7 +5,7 @@
 (() => {
   // YouTube's own pages on the way through a switch. What to check on arrival is left for the page after them.
   if (window.top !== window || location.pathname === "/signin") return;
-  const { parse, named, shared, place, door, activeOf, videoOf, picker } = TunedCore;
+  const { parse, named, shared, place, door, activeOf, videoOf, belongs, picker } = TunedCore;
   const keep = chrome.storage.local, SWITCH = "tuned.switch", BACK = "tuned.back";
   const note = (k, v) => { try { v ? sessionStorage.setItem(k, JSON.stringify(v)) : sessionStorage.removeItem(k); } catch { /* lasts for this page */ } };
   const noted = (k) => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } };
@@ -66,10 +66,10 @@ button,input{font:inherit;color:inherit;letter-spacing:inherit}button{border:0;b
 .bar{position:fixed;left:16px;bottom:16px;display:flex;gap:6px;z-index:2147483000;max-width:calc(100vw - 32px)}
 .pill{min-height:44px;padding:0 16px;border-radius:22px;background:#F4F0E6;box-shadow:0 2px 14px #0005;font-weight:650;display:flex;align-items:center;gap:10px;min-width:0}
 .pill span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pill small{font-size:13px;color:#6B6558;font-weight:500}
-.pill.warn{background:#F2B705}.pill.warn small{color:#17150F}
+.bar.told{bottom:68px}.pill button{font-weight:650;min-height:44px;text-decoration:underline;text-underline-offset:3px}.pill.warn{background:#F2B705}.pill.warn small{color:#17150F}
 .dot{width:14px;height:14px;border-radius:50%;flex:none;background:var(--c)}
 .grab{position:fixed;z-index:2147483000;min-height:36px;padding:0 13px;border-radius:18px;background:#F4F0E6;box-shadow:0 2px 10px #0006;font-weight:650;font-size:14px}
-.grab:hover,.pill:hover{background:#fff}
+.grab:hover,.pill:hover{background:#fff}.grab.meant{box-shadow:0 0 0 3px var(--c),0 2px 12px #0007;max-width:min(300px,80vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .back{position:fixed;inset:0;background:#17150F88;z-index:2147483001;display:grid;place-items:center;padding:16px}
 .panel{background:#F4F0E6;border-radius:26px;width:min(460px,100%);max-height:min(680px,92vh);overflow:auto;padding:22px 20px 20px}
 h2{font-size:25px;line-height:1.05;letter-spacing:-.035em;font-weight:750}
@@ -84,9 +84,9 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
 .cover{position:fixed;inset:0;background:#F4F0E6;z-index:2147483002;display:grid;place-content:center;gap:14px;padding:24px;text-align:left}
 .cover h2{font-size:clamp(30px,5vw,52px);max-width:16ch}.cover p{max-width:44ch;font-size:17px;color:#6B6558}.cover div{display:flex;flex-wrap:wrap;gap:8px}`;
   const host = document.createElement("tuned-for-youtube"), root = host.attachShadow({ mode: "closed" });
-  const ui = h("div", { className: "ui" }), bar = h("div", { className: "bar", hidden: true }), over = h("div"), grab = h("button", { className: "grab", hidden: true }, "Watch in…");
+  const ui = h("div", { className: "ui" }), bar = h("div", { className: "bar", hidden: true }), over = h("div"), told = h("div", { className: "bar told" }), grab = h("button", { className: "grab", hidden: true }, "Watch in…");
   const sheet = new CSSStyleSheet(); sheet.replaceSync(CSS); root.adoptedStyleSheets = [sheet];
-  ui.append(bar, grab, over); root.append(ui); document.documentElement.append(host);
+  ui.append(bar, told, grab, over); root.append(ui); document.documentElement.append(host);
 
   function cover(title, lines = [], actions = []) {
     over.replaceChildren(); if (!title) return;
@@ -162,8 +162,8 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
   /** Said where it happens, and taken back there. */
   let fading;
   function flash(names, id, key) {
-    const p = h("div", { className: "pill", role: "status" }, h("span", {}, `${names} learned from this`), h("button", { onclick: async () => { const l = (await keep.get(["stayed", "unstayed"])); await keep.set({ stayed: (l.stayed || []).filter((s) => s.id !== id || s.key !== key), unstayed: [...(l.unstayed || []), { id, key }].slice(-200) }); p.replaceChildren(h("span", {}, "Forgotten")); } }, h("u", {}, "Forget it")));
-    bar.append(p); bar.hidden = false; clearTimeout(fading); fading = setTimeout(() => p.remove(), 12000);
+    const p = h("div", { className: "pill", role: "status" }, h("span", {}, `${names} learned from this`), h("button", { onclick: async () => { const l = (await keep.get(["stayed", "unstayed"])); await keep.set({ stayed: (l.stayed || []).filter((s) => s.id !== id || s.key !== key), unstayed: [...(l.unstayed || []), { id, key }].slice(-200) }); p.replaceChildren(h("span", {}, "Forgotten")); } }, "Forget it"));
+    told.replaceChildren(p); clearTimeout(fading); fading = setTimeout(() => told.replaceChildren(), 12000);
   }
 
   // "Watch in…" appears on whichever thumbnail the pointer is on.
@@ -172,11 +172,18 @@ ul{list-style:none;padding:0;margin:14px 0 0;display:grid;gap:4px}
     if (e.target === host) return;
     const a = e.target instanceof Element && e.target.closest('a[href*="/watch?"],a[href*="/shorts/"]'), r = a && a.getBoundingClientRect();
     if (!a || channels.length < 2 || !videoOf(a.href) || r.width < 110 || r.height < 60) { grab.hidden = true; return; }
-    over1 = a.href; grab.hidden = false; grab.style.left = `${r.left + 8}px`; grab.style.top = `${Math.max(8, r.top + 8)}px`;
+    over1 = a.href; grab.hidden = false; hint(a); grab.style.left = `${r.left + 8}px`; grab.style.top = `${Math.max(8, r.top + 8)}px`;
   }, true);
+  /** The thumbnail of something for another interest says so before it is opened here, and one press opens it there. */
+  let meant = null;
+  const CARD = "ytd-rich-item-renderer,ytd-video-renderer,ytd-compact-video-renderer,ytd-grid-video-renderer,yt-lockup-view-model,ytd-playlist-video-renderer";
+  function hint(a) {
+    const card = a.closest(CARD) || a, key = mine && !moved ? belongs(`${card.textContent.slice(0, 600)} ${a.getAttribute("aria-label") || ""} ${a.title || ""}`, interests, mine.key) : null;
+    meant = channels.find((c) => c.key === key) || null; grab.textContent = meant ? `Watch in ${label(meant)}` : "Watch in…"; grab.classList.toggle("meant", !!meant); grab.style.setProperty("--c", meant ? color(meant) : "");
+  }
   addEventListener("scroll", () => { grab.hidden = true; }, { passive: true, capture: true });
   grab.addEventListener("pointerenter", () => document.querySelectorAll(PREVIEW).forEach((p) => p.querySelectorAll("video").forEach((v) => v.pause())));
-  grab.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); grab.hidden = true; panel(over1); });
+  grab.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); grab.hidden = true; if (meant) go(meant.key, place(over1), label(meant)); else panel(over1); });
   document.addEventListener("keydown", (e) => { if (e.altKey && !e.ctrlKey && !e.metaKey && e.code === "KeyW" && channels.length > 1) { e.preventDefault(); const a = document.activeElement?.closest?.("a[href]"); panel(a && videoOf(a.href) ? a.href : videoOf(location.href) ? here() : null); } }, true);
   addEventListener("pageshow", (e) => { if (e.persisted && over.firstChild) location.reload(); });
 

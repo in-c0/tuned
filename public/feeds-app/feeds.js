@@ -356,7 +356,7 @@ function draw(keep = 0) {
   const nobody = !f.channels.length && f.src.includes("youtube") && !f.temp && !f.open;
   const empty = !want.some((a) => a !== pin);
   if (empty && !nobody) foot.push(down.length && !data.items.length ? `<p class="msg"><b>Nothing came back just now.</b> Your feed is safe. <button class="line" data-again>Try again</button></p>` : emptyMessage(f));
-  document.getElementById("ask").innerHTML = nobody && kind !== "listen" && kind !== "read" ? askForChannel(f, want.length) : couldGrow(f) ? growCard(f) : "";
+  document.getElementById("ask").innerHTML = nobody && kind !== "listen" && kind !== "read" && !data.items.some((i) => i.kind === "video") ? askForChannel(f, want.length) : couldGrow(f) ? growCard(f) : "";
   if (down.length) foot.push(`<p class="msg">${esc(down.join(" and "))} did not answer just now, so ${down.length > 1 ? "they are" : "it is"} missing from this list.</p>`);
   const none = data.judging ? [] : (data.here || []).filter((n) => !data.items.some((i) => i.via === n && (f.profile.done[i.id] || candidates({ ...f, profile: { ...f.profile, done: {} } }, [i]).length)));
   if (none.length) foot.push(`<p class="msg">Nothing ${esc(none.join(" or "))} chose is about ${esc(f.name)} yet. When something is, it arrives here.</p>`);

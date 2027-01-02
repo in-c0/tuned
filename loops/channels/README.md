@@ -74,6 +74,16 @@ and the browser test now begins at `/`. Anybody who installed 0.1.0 by hand has 
 What a person with several channels gets now: every channel on the first screen, one press each; the name of a feed is the switcher, and it lists feeds and channels together, with
 which is which on every row; "I already keep several YouTube channels" beside the first button a stranger sees.
 
+## Where it has to happen (blind review, 2027-01-02)
+
+A reviewer who knew nothing of how this was made played somebody with five channels and would not have come back: what they trained stays on YouTube, and the mistake
+happens there, just before play. So 0.2.0 works there. A thumbnail that is plainly for another channel says "Watch in Interior design" and one press opens it there;
+words and makers are compared on the computer, and when it is not clear it says nothing. And a feed may learn from what is watched on YouTube itself, in its channel
+only, by a switch of its own that is off: videos watched half of, or ten minutes, are noted on the computer and handed over when Tuned is next opened.
+
+Rivals the review found: YT Profiles (about 33 users) maps profiles to channels; YouTube's own custom feeds (3 free, 8 with Premium, US and English only) are made from a sentence.
+Not built, and nobody was found offering it: a daily "these went to the wrong channel" that puts them right.
+
 ## Data
 
 One field on a feed, `yt: { key, name, handle } | null`. `key` is a one-way name for the channel, the same on every computer. A channel may serve several
