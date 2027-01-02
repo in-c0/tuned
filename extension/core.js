@@ -61,6 +61,20 @@
     const [a, b] = [...by].filter(([k]) => k !== key).sort((x, y) => y[1] - x[1]);
     return a && a[1] >= 2 && a[1] > (b?.[1] || 0) ? a[0] : null;
   }
+  /** What a page of YouTube's shows, as its reader sees it: videos with their makers, and channels. `links` are the page's own links with their text, in order. */
+  function shown(links) {
+    const videos = new Map(), makers = new Map();
+    for (const { href, text, card } of links) {
+      let u; try { u = new URL(href, YT); } catch { continue; } if (u.origin !== YT) continue;
+      const v = videoOf(u.href), t = String(text || "").replace(/\s+/g, " ").trim();
+      if (v) { const had = videos.get(v) || { id: v, title: "", by: "", card }; if (!had.title && t && !/^[\d:.\s]+$/.test(t)) had.title = t.slice(0, 300); videos.set(v, had); continue; }
+      let path; try { path = decodeURIComponent(u.pathname); } catch { continue; }
+      const at = path.match(/^\/(@[^/]+|channel\/UC[\w-]{22})\/?$/)?.[1]; if (!at || !t || t.length > 90) continue;
+      const ref = at.replace("channel/", ""); if (!makers.has(ref)) makers.set(ref, { ref, name: t, n: 0 });
+      for (const x of videos.values()) if (card && x.card === card && !x.by) { x.by = makers.get(ref).name; makers.get(ref).n++; }
+    }
+    return { videos: [...videos.values()].filter((x) => x.title).map(({ id, title, by }) => ({ id, title, by })).slice(0, 200), makers: [...makers.values()].sort((a, b) => b.n - a.n).slice(0, 300) };
+  }
   const picker = (next) => `${YT}/channel_switcher?next=${encodeURIComponent(place(next) || "/")}`;
-  globalThis.TunedCore = { parse, named, shared, place, door, activeOf, videoOf, belongs, picker };
+  globalThis.TunedCore = { parse, named, shared, place, door, activeOf, videoOf, belongs, shown, picker };
 })();

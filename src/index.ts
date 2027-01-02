@@ -550,8 +550,8 @@ const PULSE_COUNTERS = new Set([
   // New browsers, and the same steps again for those an ad of ours sent (/feeds?src=ad).
   "feeds_arrived",
   // The network half: a page made public, somebody else's picks followed or copied.
-  "feeds_published", "feeds_followed", "feeds_copied", "feeds_channel_bound",
-  "feeds_ad_published", "feeds_ad_followed", "feeds_ad_copied", "feeds_ad_channel_bound",
+  "feeds_published", "feeds_followed", "feeds_copied", "feeds_channel_bound", "feeds_brought", "feeds_watch_yes", "feeds_open_feed",
+  "feeds_ad_published", "feeds_ad_followed", "feeds_ad_copied", "feeds_ad_channel_bound", "feeds_ad_brought", "feeds_ad_watch_yes", "feeds_ad_open_feed",
   "feeds_ad_arrived", "feeds_ad_typed", "feeds_ad_started", "feeds_ad_played", "feeds_ad_typed_played", "feeds_ad_steered", "feeds_ad_back_day1", "feeds_ad_back_week1", "feeds_ad_back_day7", "feeds_ad_typed_empty",
   "application_start",
   "follow_open",

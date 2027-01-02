@@ -228,5 +228,5 @@ export function rank(feed, items, now = Date.now(), after = [], since = 0) {
 /** What travels when an algorithm is shared: the choices, never what was learned from anybody's taps. */
 export function portable(feed) {
   const { name, color, query, more, less, dials, src, channels } = feed, paths = (feed.paths || []).map(({ q, label }) => ({ q, label }));
-  return { v: 1, name, color, query, more, less, dials, src, channels, ...(paths.length ? { paths } : {}), ...(feed.open ? { open: 1 } : {}) };
+  return { v: 1, name, color, query, more, less, dials, src, channels: channels.map(({ id, name }) => ({ id, name })), ...(paths.length ? { paths } : {}), ...(feed.open ? { open: 1 } : {}) };
 }

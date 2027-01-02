@@ -35,6 +35,10 @@ address nor its exact words were found. What made that workaround good, in ChatG
 | 21 | One "Not here" taught three unrelated words | both strangers, both rounds | every word of a removed title was held against others | a word counts after two different removals | built |
 | 22 | A right subject without the point of the sentence was called a fit | both strangers, second round | the digit weighed quality, not the particular | the claim appears only where the particular is there | built, 6.8 to 6.2 in a blind reading |
 | 23 | A grown direction put a steam locomotive second | phone stranger, second round | a short direction is read as a plain interest, without the sentence it grew from | the first new item is on the direction | open |
+| 24 | **About nine new sentences use up the whole account's free model allowance for a day** | `src/allowance.ts` (#188): 8,000 neurons a day, and 147,000 were used on 1 January, by far most of it by our own testing | every one of some 200 videos found is read by a model, about 95 neurons for 25 | fifty new sentences a day inside the allowance, no worse in a blind comparison | open, first |
+| 25 | Nothing somebody trained on YouTube came across | blind direction review, 2027-01-02 | we began every feed from a sentence | a feed can start from what they have, read only when pressed | built, under review |
+| 26 | The mistake happens on YouTube, just before play, and we were elsewhere | the same | the page was taken for the product | the extension says it there, rarely wrongly | built, released by its reviewer; not tried on real YouTube |
+| 27 | Separate feeds from a sentence now exist on YouTube itself | `loops/channels/DEMAND.md` | | the first screen says what is different: none learns from another | built; whether anybody cares is unknown |
 
 Updates 2027-01-02, evening: 11 the same kind of sentence that failed with no allowance now gives 10 of 10 (three sentences, read by the builder); 15 about 8.4 s instead of 17 to 20;
 fair comparison with a skilled search won 6.5 to 4.8 (bench-2.md).

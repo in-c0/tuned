@@ -45,6 +45,14 @@ describe("a video for another channel", () => {
   it("does not take a word inside another for it", () => { expect(b("Fontaine designates interiority")).toBeNull(); });
 });
 
+describe("what a page of YouTube's shows", () => {
+  const s = (l: object[]) => (core as any).shown(l);
+  it("reads videos with their makers, and channels, and nothing else", () => {
+    const r = s([{ href: "/watch?v=aaaaaaaaaaa&t=3", text: "12:04", card: 1 }, { href: "/watch?v=aaaaaaaaaaa", text: " A quiet  room ", card: 1 }, { href: "/@neverTooSmall", text: "NEVER TOO SMALL", card: 1 }, { href: "/channel/UCaaaaaaaaaaaaaaaaaaaaaa", text: "Lab", card: 2 }, { href: "/@neverTooSmall/videos", text: "Videos" }, { href: "https://evil.example/@x", text: "x" }, { href: "/feed/history", text: "History" }, { href: "/shorts/bbbbbbbbbbb", text: "0:31", card: 3 }]);
+    expect(r.videos).toEqual([{ id: "aaaaaaaaaaa", title: "A quiet room", by: "NEVER TOO SMALL" }]); expect(r.makers.map((m: any) => [m.ref, m.n])).toEqual([["@neverTooSmall", 1], ["UCaaaaaaaaaaaaaaaaaaaaaa", 0]]);
+  });
+});
+
 describe("where a switch may lead", () => {
   it("stops where nothing can play, so the channel is checked first", () => {
     const u = new URL(core.door("/signin?authuser=0&pageid=222&next=%2F")!);

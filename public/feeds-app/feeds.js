@@ -1,6 +1,6 @@
 // Tuned feeds. Everything personal lives in this browser (store.js), and a feed changes only when its
 // owner tells it something. Watching teaches a feed only where its owner said so, and then only what they stayed with.
-import { DIALS, blank, relearn, takenBack, learn, unlearn, knew, forget as forgetWord, rank, candidates, portable, meaning, about } from "./rank.js";
+import { DIALS, blank, relearn, takenBack, learn, unlearn, knew, forget as forgetWord, rank, words, candidates, portable, meaning, about } from "./rank.js";
 import * as store from "./store.js";
 import { STARTERS } from "./starters.js";
 import { TOPICS } from "./topics.js";
@@ -83,6 +83,8 @@ function understand(f, intent) {
     if (intent.level === "deep" && !f.src.includes("papers") && !f.set.src) f.src = [...f.src, "papers"];
   }, true);
 }
+/** Makers its owner brought stay, and those found for it come beside them. */
+const beside = (f, found) => { const own = f.channels.filter((c) => c.own); return [...own, ...found.filter((c) => !own.some((o) => o.id === c.id))].slice(0, Math.max(10, own.length)); };
 async function equip(f) {
   if (f.channels.length && !f.mean && !f.loan && f.query.trim().split(/\s+/).length > 3) { const r = await fetch(`/api/discover/intent?q=${encodeURIComponent(f.query)}`); if (r.ok) understand(f, (await r.json()).intent); }
   if ((f.channels.length && !f.loan) || f.set.channels || !f.src.includes("youtube") || !f.query.trim() || Date.now() - (f.asked || 0) < 6 * 36e5) return;
@@ -93,12 +95,12 @@ async function equip(f) {
   if (by === "busy") {
     // Nobody was really looked for, so near ones are a loan: used now, asked again next time.
     unsure.add(f.id); if (near) nearly.set(f.id, near);
-    if (channels.length) edit(f, () => { f.channels = channels.slice(0, 10); f.loan = 1; }, true);
+    if (channels.length) edit(f, () => { f.channels = beside(f, channels); f.loan = 1; }, true);
     return;
   }
   unsure.delete(f.id); if (near) nearly.set(f.id, near);
   // Too few to stand for good: kept as a loan, and asked for again another day.
-  edit(f, () => { if (channels.length || !f.loan) f.channels = channels.slice(0, 10); if (thin && channels.length) f.loan = 1; else delete f.loan; f.asked = Date.now(); }, true);
+  edit(f, () => { if (channels.length || !f.loan) f.channels = beside(f, channels); if (thin && channels.length) f.loan = 1; else delete f.loan; f.asked = Date.now(); }, true);
 }
 /** The reading in words, for whoever wrote the sentence to correct. */
 const said = (f) => { const m = meaning(f); return m ? [`<b>${esc(m.subject)}</b>`, m.level === "deep" ? "at an advanced level" : m.level === "new" ? "for a beginner" : "", m.keep && esc(m.keep), m.without && `without ${esc(m.without)}`].filter(Boolean).join(", ") : ""; };
@@ -965,6 +967,7 @@ function route() {
   const h = location.hash; document.getElementById("toast").classList.remove("on");
   document.querySelectorAll("dialog").forEach((d) => d.close());
   const toWall = () => { lead = []; const from = current; current = null; playing = null; token++; wall(); return from; };
+  if (h === "#b") { toWall(); return void broughtDialog(); }
   if (h.startsWith("#a=") || h.startsWith("#k=")) { history.replaceState(0, "", "/feeds"); toWall(); return h[1] === "a" ? importDialog(h.slice(3)) : restoreDialog(h.slice(3)); }
   const w = h.match(/^#w=([\w-]{11})$/)?.[1]; if (w) { current = null; playing = null; token++; return void watchView(w); }
   const f = h.startsWith("#f=") && byId(h.slice(3));
@@ -987,6 +990,39 @@ document.addEventListener("visibilitychange", () => { if (document.visibilitySta
 arrived(); route(); takeAlong(); meet();
 /** A channel named by hand, on a phone say, is the one of that name found here, if there is only one. */
 function recognise() { for (const f of state.feeds) if (f.yt && !f.yt.key) { const c = tube.youtube().channels.filter((x) => same(x.name, f.yt.name)); if (c.length === 1) edit(f, () => { f.yt = { key: c[0].key, name: c[0].name, handle: c[0].handle }; }, true); } }
+/** Looking through what came from YouTube. Nothing is in a feed, and nothing has left the browser, before the button that says so. */
+async function broughtDialog() {
+  history.replaceState(0, "", "/feeds"); const b = await tube.askBrought(); if (!b) return toast("There is nothing to look through. Press it on YouTube again.", null, 5000);
+  const clean = (x, n) => String(x || "").replace(/\s+/g, " ").trim().slice(0, n), makers = (b.makers || []).filter((m) => /^(@[^\s/]{2,40}|UC[\w-]{22})$/.test(m?.ref) && clean(m.name, 80)).slice(0, 300), videos = (b.videos || []).filter((v) => /^[\w-]{11}$/.test(v?.id) && clean(v.title, 200)).slice(0, 200), linked = state.feeds.find((f) => b.key && f.yt?.key === b.key);
+  const chosen = new Set(), d = dialog(`From ${clean(b.from, 40) || "YouTube"}`, `<p class="lead">${makers.length} ${makers.length === 1 ? "maker" : "makers"} and ${videos.length} ${videos.length === 1 ? "video" : "videos"} were on that page. They are only in this browser. Tick what belongs to one interest; the rest is forgotten when you close this.</p>
+  <label class="field">Into<select data-into>${linked ? `<option value="${linked.id}">${esc(linked.name)}</option>` : ""}<option value="new">A new feed</option>${inUse().filter((f) => f !== linked).map((f) => `<option value="${f.id}">${esc(f.name)}</option>`).join("")}</select></label><label class="field" data-newname>What is it about<input name="n" maxlength="200" placeholder="Quantum physics, no pop science" autocomplete="off"></label>
+  <input class="find" type="search" placeholder="Find among them" aria-label="Find among them"><button type="button" class="line" data-all hidden></button><ul class="ids bring">${makers.map((m, i) => `<li><label><input type="checkbox" data-m="${i}"><span><b>${esc(clean(m.name, 80))}</b><small>Maker${m.n ? `, ${m.n} on that page` : ""}</small></span></label></li>`).join("")}${videos.map((v, i) => `<li><label><input type="checkbox" data-v="${i}"><span><b>${esc(clean(v.title, 200))}</b><small>${esc(clean(v.by, 80) || "Video")}</small></span></label></li>`).join("")}</ul>
+  <div class="bar1"><p class="err" role="alert"></p><button class="big" data-take disabled>Tick something first</button><p class="lead">What you wrote, and the public handles of makers you ticked, are sent to find videos. Titles are not.</p></div>`);
+  const into = d.querySelector("[data-into]"), name = d.querySelector("[data-newname]"), go = d.querySelector("[data-take]"), er = d.querySelector(".err"), rows = [...d.querySelectorAll(".bring li")], fi = d.querySelector(".find");
+  const say = () => { name.hidden = into.value !== "new"; const n = chosen.size, room = 12 - (byId(into.value)?.channels.length || 0), limit = [...chosen].filter((x) => x[0] === "m").length > room; er.textContent = limit ? room > 0 ? `This feed has room for ${room} ${room === 1 ? "maker" : "makers"}.` : "This feed already has its twelve makers. Tick videos only, or take a maker out in Algorithm." : ""; go.disabled = !n || limit || into.value === "new" && !name.querySelector("input").value.trim(); go.textContent = n ? `Bring ${n}` : "Tick something first"; };
+  // What looks like it belongs comes up, and can be ticked in one go. Nothing is ticked for anybody.
+  const all = d.querySelector("[data-all]"), ul = d.querySelector(".bring"), by = new Map(); for (const v of videos) by.set(clean(v.by, 80), `${by.get(clean(v.by, 80)) || ""} ${v.title}`);
+  let fits = [];
+  const sort = () => {
+    const f = byId(into.value), said1 = f ? `${f.name} ${meaning(f)?.subject || f.query}` : name.querySelector("input").value, not = new Set(words((said1.match(/\b(no|not|without|except|nothing|never)\b(?!-)[^,.;]*/gi) || []).join(" "))), want = new Set(words(said1).filter((w) => !not.has(w))), n = (t) => words(t).filter((w) => want.has(w)).length;
+    const at = new Map(rows.map((l) => { const s = l.querySelector("input").dataset; return [l, want.size ? n("m" in s ? `${makers[+s.m].name} ${by.get(clean(makers[+s.m].name, 80)) || ""}` : videos[+s.v].title) : 0]; }));
+    const ruled = (l) => { const s = l.querySelector("input").dataset; return "v" in s && words(videos[+s.v].title).some((w) => not.has(w)); };
+    fits = rows.filter((l) => at.get(l) > 0 && !ruled(l)); ul.append(...[...rows].sort((a, b) => at.get(b) - at.get(a) || rows.indexOf(a) - rows.indexOf(b))); all.hidden = !fits.length; all.textContent = `Tick the ${fits.length} that share a word with it`;
+  };
+  all.onclick = () => { let m = [...chosen].filter((x) => x[0] === "m").length; for (const l of fits) { if (l.hidden) continue; const i = l.querySelector("input"), s = i.dataset; if (i.checked || "m" in s && ++m > 12 - (byId(into.value)?.channels.length || 0)) continue; i.checked = true; chosen.add("m" in s ? `m${s.m}` : `v${s.v}`); } say(); };
+  let later; for (const e of [name.querySelector("input"), into]) e.addEventListener("input", () => { clearTimeout(later); later = setTimeout(sort, 250); }); sort();
+  fi.oninput = () => rows.forEach((l) => { l.hidden = !l.textContent.toLowerCase().includes(fi.value.toLowerCase()); });
+  d.addEventListener("change", (e) => { const s = e.target.dataset, k = "m" in s ? `m${s.m}` : "v" in s ? `v${s.v}` : ""; if (k) e.target.checked ? chosen.add(k) : chosen.delete(k); say(); }); d.addEventListener("input", say); say();
+  go.onclick = async () => {
+    const ms = [...chosen].filter((x) => x[0] === "m").map((x) => makers[+x.slice(1)]), vs = [...chosen].filter((x) => x[0] === "v").map((x) => videos[+x.slice(1)]); go.disabled = true; go.textContent = "Bringing…";
+    const found = [], missed = []; for (const m of ms) { if (/^UC/.test(m.ref)) { found.push({ id: m.ref, name: clean(m.name, 80) }); continue; } try { const r = await fetch(`/api/discover/channel?u=${encodeURIComponent(m.ref)}`); if (r.status === 404 || r.status === 400) { missed.push(clean(m.name, 80)); continue; } if (!r.ok) throw 0; const c = await r.json(); found.push({ id: c.id, name: c.name }); } catch { er.textContent = "The makers could not be looked up just now. Nothing was brought. Try again in a minute."; go.disabled = false; go.textContent = "Try again"; return; } }
+    if (!d.open) return; let f = byId(into.value); const isNew = !f; if (isNew) { f = typed(make(name.querySelector("input").value.trim())); store.add(f); warnIfBlocked(); }
+    const was = f.channels, wasSrc = f.src, now = Date.now(), ids = [];
+    if (!edit(f, () => { f.channels = [...f.channels, ...found.filter((c) => !f.channels.some((x) => x.id === c.id)).map((c) => (isNew ? { ...c, own: 1 } : c))].slice(0, 12); if (isNew && found.length) f.loan = 1; if (!f.src.includes("youtube")) f.src = [...f.src, "youtube"];
+      vs.forEach((v, n) => { const item = store.cleanItem({ id: `yt:${v.id}`, kind: "video", source: "YouTube", title: v.title, url: `https://www.youtube.com/watch?v=${v.id}`, by: clean(v.by, 80) }); if (!item || f.lessons.some((l) => l.k.startsWith(`${item.id}|`) && !l.x)) return; learn(f, item, 0.5, now + n); ids.push(f.lessons.at(-1).k); }); }, isNew)) return gone();
+    d.close(); reached("brought"); open(f.id); setTimeout(() => toast(`${f.name} starts from ${chosen.size} ${chosen.size === 1 ? "thing" : "things"} you already had${missed.length ? `. Not found: ${missed.slice(0, 3).join(", ")}` : ""}`, () => { if (isNew) { store.remove(f.id); location.hash = ""; return; } edit(f, () => { const k = new Set(ids); f.lessons = f.lessons.filter((l) => !k.has(l.k)); relearn(f); f.channels = was; f.src = wasSrc; }); if (current === f) feedView(f); }, 12000), 500);
+  };
+}
 /** What was watched on YouTube itself, into the feeds of that channel that were told they may. */
 tube.whenStayed((stayed, unstayed) => {
   const n = new Map();
