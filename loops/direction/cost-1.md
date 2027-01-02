@@ -23,3 +23,17 @@ What was not read is left out for a sentence once 12 fit.
 rule was made on them.
 
 **Not yet known.** What a sentence really costs now, and whether fresh judges find the feeds as good as before. Both need model time and wait for the next day's allowance.
+
+## With no model at all (2027-01-03)
+
+Asked by the steering conversation: how much of this needs a model? `src/standard.ts` reads the sentence by rules, searches once in its own words and orders by words. The first 18 for the five
+sentences above: 49 of 90 fitted and 9 were about something else, in an early version; the finished one put 28 fitting into 50 first places. Words chosen by a model did no better in ordering.
+
+Then one fresh judge, not told how the lists were made, saw the first ten of each in random order. Value of ten: without a model **3.6**, with one **7.4**. The list read by a model was preferred all
+five times, four of them clearly. What went wrong without it: a word is matched and its meaning is not ("silent" found a terminal called Silent 703, "submersible" the Titan wreck), and
+conditions are missed: no commentary, apartments and not houses, somebody who explains first.
+
+So a model is needed for what makes a wish particular, and not for plain subjects or for reading the sentence. Without it the page is usable and not good, and says so. It is what somebody gets
+when the day's allowance is gone; before, a new sentence ended with "name one channel you like".
+
+Limits: five sentences, the rule was made on them, one judge of the same model family, and the videos themselves had been found with searches a model wrote, so a real day without one is probably weaker.

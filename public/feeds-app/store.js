@@ -70,7 +70,7 @@ export function cleanFeed(f) {
     profile: { ...taught(lessons), done: Object.fromEntries(done), back: numbers(p.back, 1e14), shown },
     sent: list(o.sent).map(cleanItem).filter((i) => i?.sent).slice(0, 50),
     log: list(o.log).map((l) => { const item = cleanItem(l?.item); return item && { item, did: text(l.did, 90), at: time(l.at) }; }).filter(Boolean).slice(0, MAX_LOG),
-    made: time(o.made), last: time(o.last), ...(o.asked ? { asked: time(o.asked) } : {}), ...(o.typed ? { typed: 1 } : {}), ...(o.loan ? { loan: 1 } : {}), ...(cleanMean(o.mean) ? { mean: cleanMean(o.mean) } : {}),
+    made: time(o.made), last: time(o.last), ...(o.asked ? { asked: time(o.asked) } : {}), ...(o.typed ? { typed: 1 } : {}), ...(time(o.plain) ? { plain: time(o.plain) } : {}), ...(o.loan ? { loan: 1 } : {}), ...(cleanMean(o.mean) ? { mean: cleanMean(o.mean) } : {}),
   };
 }
 export function cleanState(s) {
