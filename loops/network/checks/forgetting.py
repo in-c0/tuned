@@ -11,6 +11,7 @@ F = "Late night"
 
 
 def ready(p, sent, hold, status=None):
+    p.add_init_script(CLOCK)
     p.route("**youtube-nocookie.com/**", lambda r: r.fulfill(body=PLAYER, content_type="text/html"))
     if "localhost" in BASE: p.route("**/api/discover?**", live); p.route("**/api/discover/channels?**", live)
     def nxt(r):
@@ -36,7 +37,7 @@ def check(b):
     need(not lessons(p, F) and not feed(p, F)["channels"] and "Becoming" not in p.locator(".status").inner_text(), "Forget it left the maker or the subject behind")
     # 8 the same minute again and again is one minute; the same video twice is one lesson
     card0 = p.locator(".item:has([data-play])").first; cid = card0.get_attribute("data-id"); card0.locator("[data-play]").click(); fr = f'.item[data-id="{cid}"] iframe'; p.wait_for_selector(fr); p.wait_for_timeout(1700)
-    post = lambda t: p.evaluate("([s,t])=>document.querySelector(s).contentWindow.postMessage(JSON.stringify({step:t}),'*')", [fr, t])
+    post = lambda t: tick(p, fr, t)
     for _ in range(7):
         for t in range(0, 11, 2): post(t)
     p.wait_for_timeout(300); need(not lessons(p, F), "the first tenth seven times counted as half")
